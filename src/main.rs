@@ -2,16 +2,21 @@ extern crate sdl2;
 
 use sdl2::event::Event;
 use sdl2::keyboard::Keycode;
-use sdl2::pixels::Color;
+//use sdl2::pixels::Color;
+use sdl2::pixels::PixelFormatEnum;
+use sdl2::rect::Rect;
+
 use std::time::Duration;
 
-pub mod pcx;
+mod pcx;
 mod keyboard;
+mod hfield;
 
-use pcx::Pcx;
+//use pcx::Pcx;
 use keyboard::Keyboard;
+use hfield::HField;
 
-fn event_loop() -> Result<(), String> {
+fn event_loop(land: &HField) -> Result<(), String> {
     let sdl_context = sdl2::init()?;
     let video_subsystem = sdl_context.video()?;
 
@@ -24,8 +29,37 @@ fn event_loop() -> Result<(), String> {
 
     let mut canvas = window.into_canvas().build().map_err(|e| e.to_string())?;
 
-    canvas.set_draw_color(Color::RGB(255, 0, 0));
-    canvas.clear();
+    let texture_creator = canvas.texture_creator();
+
+    let mut texture = texture_creator
+        .create_texture_streaming(PixelFormatEnum::RGB24, 256, 256)
+        .map_err(|e| e.to_string())?;
+    // Create a red-green gradient
+    texture.with_lock(None, |buffer: &mut [u8], pitch: usize| {
+        for y in 0..256 {
+            for x in 0..256 {
+                let offset = y * pitch + x * 3;
+                buffer[offset] = x as u8;
+                buffer[offset + 1] = y as u8;
+                buffer[offset + 2] = 0;
+            }
+        }
+    })?;
+
+
+    //canvas.set_draw_color(Color::RGB(255, 0, 0));
+    canvas.clear();    
+    canvas.copy(&texture, None, Some(Rect::new(100, 100, 256, 256)))?;
+    canvas.copy_ex(
+        &texture,
+        None,
+        Some(Rect::new(450, 100, 256, 256)),
+        30.0,
+        None,
+        false,
+        false,
+    )?;
+
     canvas.present();
     let mut event_pump = sdl_context.event_pump()?;
 
@@ -55,7 +89,18 @@ fn event_loop() -> Result<(), String> {
             }
         }
 
+        land.render();
         canvas.clear();
+        canvas.copy(&texture, None, Some(Rect::new(100, 100, 256, 256)))?;
+        canvas.copy_ex(
+            &texture,
+            None,
+            Some(Rect::new(450, 100, 256, 256)),
+            30.0,
+            None,
+            false,
+            false,
+        )?;
         canvas.present();
         ::std::thread::sleep(Duration::new(0, 1_000_000_000u32 / 30));
         // The rest of the game loop goes here...
@@ -67,25 +112,7 @@ fn event_loop() -> Result<(), String> {
 fn main() {
     println!("Hello, world!");
 
-    let cmap : Pcx = Pcx::new("cmap.pcx");
-    let emap : Pcx = Pcx::new("emap.pcx");
-    println!("{:?}", cmap.get_header());
-    println!("{:?}", emap.get_header());
+    let land: HField = HField::new("emap.pcx", "cmap.pcx");
 
-    let mut sine: [f64; 360] = [0.0; 360];
-    let mut cosine: [f64; 360] = [0.0; 360];
-
-    for i in 0..360 {
-        /*
-        sine[i]   = int(sin(i*2*3.141592/256.0)*256);
-        cosine[i] = int(cos(i*2*3.1415692/256.0)*256);
-        */
-        let angle_radians = (i as f64) * std::f64::consts::PI / 180.0;
-        sine[i]   = angle_radians.sin();
-        cosine[i] = angle_radians.cos();
-
-        println!("{} sine {} cosine {}", i, sine[i], cosine[i])
-    }
-
-    event_loop();
+    event_loop(&land);
 }
