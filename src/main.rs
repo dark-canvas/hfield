@@ -2,17 +2,15 @@ extern crate sdl2;
 
 use sdl2::event::Event;
 use sdl2::keyboard::Keycode;
-//use sdl2::pixels::Color;
 use sdl2::pixels::PixelFormatEnum;
 use sdl2::rect::Rect;
 
-use std::time::Duration;
+use std::time::SystemTime;
 
 mod pcx;
 mod keyboard;
 mod hfield;
 
-//use pcx::Pcx;
 use keyboard::Keyboard;
 use hfield::HField;
 
@@ -21,7 +19,7 @@ fn event_loop(land: &HField) -> Result<(), String> {
     let video_subsystem = sdl_context.video()?;
 
     let window = video_subsystem
-        .window("rust-sdl2 demo: Events", 800, 600)
+        .window("hfield demo", 800, 600)
         .position_centered()
         .resizable()
         .build()
@@ -32,38 +30,17 @@ fn event_loop(land: &HField) -> Result<(), String> {
     let texture_creator = canvas.texture_creator();
 
     let mut texture = texture_creator
-        .create_texture_streaming(PixelFormatEnum::RGB24, 256, 256)
+        .create_texture_streaming(PixelFormatEnum::RGB24, 800, 600)
         .map_err(|e| e.to_string())?;
-    // Create a red-green gradient
-    texture.with_lock(None, |buffer: &mut [u8], pitch: usize| {
-        for y in 0..256 {
-            for x in 0..256 {
-                let offset = y * pitch + x * 3;
-                buffer[offset] = x as u8;
-                buffer[offset + 1] = y as u8;
-                buffer[offset + 2] = 0;
-            }
-        }
-    })?;
 
-
-    //canvas.set_draw_color(Color::RGB(255, 0, 0));
-    canvas.clear();    
-    canvas.copy(&texture, None, Some(Rect::new(100, 100, 256, 256)))?;
-    canvas.copy_ex(
-        &texture,
-        None,
-        Some(Rect::new(450, 100, 256, 256)),
-        30.0,
-        None,
-        false,
-        false,
-    )?;
-
+    canvas.clear();
     canvas.present();
     let mut event_pump = sdl_context.event_pump()?;
 
     let mut kb: Keyboard = Keyboard::new();
+
+    let mut frames: u64 = 0;
+    let start_time = SystemTime::now();
 
     'running: loop {
         for event in event_pump.poll_iter() {
@@ -89,22 +66,26 @@ fn event_loop(land: &HField) -> Result<(), String> {
             }
         }
 
-        land.render();
+        texture.with_lock(None, |buffer: &mut [u8], pitch: usize| {
+            land.render(buffer, 800, 600, pitch);
+        })?;
         canvas.clear();
-        canvas.copy(&texture, None, Some(Rect::new(100, 100, 256, 256)))?;
-        canvas.copy_ex(
-            &texture,
-            None,
-            Some(Rect::new(450, 100, 256, 256)),
-            30.0,
-            None,
-            false,
-            false,
-        )?;
+        // Copy the whole texture to the canvas...
+        canvas.copy(&texture, None, None)?;
         canvas.present();
-        ::std::thread::sleep(Duration::new(0, 1_000_000_000u32 / 30));
-        // The rest of the game loop goes here...
+
+        frames += 1;
     }
+
+    let end_time = SystemTime::now();
+
+    let time_delta = end_time
+        .duration_since(start_time)
+        .expect("Time went backwards");
+    
+    let frames_per_second = frames / time_delta.as_secs();
+
+    println!("Frames {} in {} seconcds -> {} fps", frames, time_delta.as_secs(), frames_per_second);
 
     Ok(())
 }

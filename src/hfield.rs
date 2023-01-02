@@ -20,7 +20,14 @@ pub struct HField {
 
 impl HField {
     pub fn render(&self, buffer: &mut [u8], width: usize, height: usize, bytes_per_line: usize) {
-
+        for y in 0..256 {
+            for x in 0..256 {
+                let offset = y * bytes_per_line + x * 3;
+                buffer[offset] = x as u8;
+                buffer[offset + 1] = y as u8;
+                buffer[offset + 2] = 0;
+            }
+        }
     }
 
     pub fn new(hmap: &str, cmap: &str) -> HField {
