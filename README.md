@@ -10,6 +10,7 @@ C++ class.
 
 It was always my intent to look into ways to advance the engine with additional 
 features such as:
+
   * Configurable water-table depth
   * Environmental effects (eg. fog)
   * More degrees of movement (some amount of rotation in the x and z axis would be nice)
@@ -40,23 +41,28 @@ files are supported, which limits the colours and elevation gradients to only 25
 A simple tweak on using an image format for the colour and elevation data would be 
 to add support for PNG images, which support a greyscale mode with 16-bit gamma 
 samples.
+
  * http://www.libpng.org/pub/png/spec/1.2/PNG-DataRep.html
 
 Another option would be use use the OpenEXR format, which supports 32-bit integer 
 (and floating point) samples:
+
  * https://en.wikipedia.org/wiki/OpenEXR
 
 Finally, there's also the option of using actual landscape models, such as the 
 DEM files which the USGS provides for the United States:
+
  * https://www.usgs.gov/the-national-map-data-delivery/gis-data-download
 
 Some sources for free heightmap data online:
+
  * https://www.motionforgepictures.com/height-maps/
  * https://www.artstation.com/artwork/ZG3JbG
  * https://boonika.net/free-8k-terrain-heightmaps/
  * https://virtual-lands-3d.com/model-tags/?tags=3d+terrain+heightfields%2C
 
  Some potential resources for creating my own terrain:
+ 
   * https://quadspinner.com/
 
 ## Why?

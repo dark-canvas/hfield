@@ -14,8 +14,8 @@ static PLAYER_HEIGHT: f64 = 100.0;
 static SCALE:f64 = crate::WIN_HEIGHT as f64/256.0;
 
 pub struct HField {
-    hmap: Pcx,
-    cmap: Pcx,
+    hmap: Vec<u16>,
+    cmap: Vec<Colour>,
     sine: [f64; 360],
     cosine: [f64; 360],
     leftx: [f64; 360],
@@ -36,6 +36,12 @@ struct View {
     left: PointF64,
     right: PointF64,
     centre: PointF64,
+}
+
+pub struct Colour {
+    pub r: u8,
+    pub g: u8,
+    pub b: u8,
 }
 
 struct ElevationPoint {
@@ -123,23 +129,20 @@ impl HField {
         let mut hy = ty1;
         let mut depth = DEPTH+1.0;
 
-        let hmap = self.hmap.get_image();
-        let cmap = self.cmap.get_image();
-        let palette = self.cmap.get_palette();
-        let map_bytes_per_line = self.hmap.get_header().bytes_per_line as usize;
+        let map_bytes_per_line = 256 as usize;
 
         /* take the viewers height based on what their standing on, and add 50,
            this effectly makes the user's height 50 */
-        let player_height = hmap[(self.current_view.centre.y as usize) * map_bytes_per_line + (self.current_view.centre.x as usize)] as f64 + PLAYER_HEIGHT;
+        let player_height = self.hmap[(self.current_view.centre.y as usize) * map_bytes_per_line + (self.current_view.centre.x as usize)] as f64 + PLAYER_HEIGHT;
 
         // do the first line
         // TODO: figure out best perspective
         let mut per = 60.0 / depth;
         for c in 0..width {
             let pos = (hy as usize)*map_bytes_per_line+(hx as usize);
-            let colour = &palette[cmap[pos] as usize];
+            let colour = &self.cmap[pos];
             let edata = ElevationPoint { 
-                height: BASELINE - ((hmap[pos] as f64 * SCALE - player_height) * per) as i16,  // TODO: make hmap all f64 and scaled to fit screen res?
+                height: BASELINE - ((self.hmap[pos] as f64 * SCALE - player_height) * per) as i16,  // TODO: make hmap all f64 and scaled to fit screen res?
                 r: (colour.r), 
                 g: (colour.g), 
                 b: (colour.b) };
@@ -167,10 +170,10 @@ impl HField {
             per = 60.0 / depth;
             for c in 0..width {
                 let pos = (hy as usize)*map_bytes_per_line+(hx as usize);
-                let colour = &palette[cmap[pos] as usize];
+                let colour = &self.cmap[pos];
 
                 bbuf[c] = ElevationPoint { 
-                    height: BASELINE - ((hmap[pos] as f64 * SCALE - player_height) * per) as i16,
+                    height: BASELINE - ((self.hmap[pos] as f64 * SCALE - player_height) * per) as i16,
                     r: (colour.r), 
                     g: (colour.g), 
                     b: (colour.b) };
@@ -200,7 +203,7 @@ impl HField {
             // updated to perform some colour interpolation between endpoints, then it's best to just 
             // provide it anyway... 
             let pos = (hy as usize)*map_bytes_per_line+(hx as usize);
-            let colour = &palette[cmap[pos] as usize];
+            let colour = &self.cmap[pos];
             bbuf[c] = ElevationPoint { 
                 height: (crate::WIN_HEIGHT-1) as i16,
                 r: (colour.r), 
@@ -256,7 +259,7 @@ impl HField {
         }
     }
 
-    pub fn new(hmap: &str, cmap: &str) -> HField {
+    pub fn new_from_pcx(hmap: &str, cmap: &str) -> HField {
         let mut sine: [f64; 360] = [0.0; 360];
         let mut cosine: [f64; 360] = [0.0; 360];
         let mut leftx: [f64; 360] = [0.0; 360];
@@ -282,15 +285,28 @@ impl HField {
                 (SLOPE * DEPTH * cosine[i]);
         }
 
-        let cmap = Pcx::new(cmap);
-        let hmap = Pcx::new(hmap);
+        let cmap_pcx = Pcx::new(cmap);
+        let hmap_pcx = Pcx::new(hmap);
         let view = View{ 
             left: PointF64{ x: 0.0, y: 0.0 },
             right: PointF64{ x: 0.0, y: 0.0 },
             centre: PointF64{ 
-                x: (hmap.get_header().h_res / 2) as f64, 
-                y: (hmap.get_header().v_res / 2) as f64 }
+                x: (hmap_pcx.get_header().h_res / 2) as f64, 
+                y: (hmap_pcx.get_header().v_res / 2) as f64 }
             };
+
+        let palette = cmap_pcx.get_palette();
+        let cmap: Vec<Colour> = cmap_pcx.get_image().iter().map( |colour_index: &u8| { 
+            Colour{
+                r: palette[*colour_index as usize].r,
+                g: palette[*colour_index as usize].g,
+                b: palette[*colour_index as usize].b,
+            }
+        } ).collect();
+
+        // scale up a vector of u8 data types into u16...
+        //let hmap: Vec<u16> = hmap_pcx.get_image().iter().map(|height: &u8| { (*height as u16)*256} ).collect();
+        let hmap: Vec<u16> = hmap_pcx.get_image().iter().map(|height: &u8| { *height as u16} ).collect();
 
         HField {
             cmap : cmap,
