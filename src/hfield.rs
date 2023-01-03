@@ -1,16 +1,17 @@
-use crate::pcx::Pcx;
+use crate::{pcx::Pcx, WIN_HEIGHT};
 
 static DEPTH: f64 = 60.0;
 static SLOPE: f64 = 1.0;
 
 static BORDER: f64 = 90.0;                   /* should be DEPTH+(DEPTH/2) */
 
-static BASELINE: u16 = 400;
-static PLAYER_HEIGHT: f64 = 50.0;
+// this is, effectively, where you wan the horizon to be...
+static BASELINE: i16 = (crate::WIN_HEIGHT/2) as i16;
+static PLAYER_HEIGHT: f64 = 100.0;
 
 // TODO: roll this into the emap data itself, rather that statically adjust the 
 // values at runtime
-static SCALE:f64 =480.0/256.0;
+static SCALE:f64 = crate::WIN_HEIGHT as f64/256.0;
 
 pub struct HField {
     hmap: Pcx,
@@ -22,7 +23,6 @@ pub struct HField {
     rightx: [f64; 360],
     righty: [f64; 360],
     angle: u16,
-    direction: u16, // TODO: remove?  is the same as angle?
     speed: f64,
     current_view: View,
 }
@@ -39,7 +39,7 @@ struct View {
 }
 
 struct ElevationPoint {
-    height: u16,
+    height: i16,
     r: u8,
     g: u8,
     b: u8,
@@ -63,7 +63,7 @@ impl HField {
     }
 
     pub fn speed_up(&mut self) {
-        self.speed += 1.0;
+        self.speed = 1.0;
     }
 
     pub fn stop(&mut self) {
@@ -76,9 +76,6 @@ impl HField {
         let mut tbuf = &mut buf1;
         let mut bbuf = &mut buf2;
 
-
-
-        // TODO: allow changing
         let look_at: usize = self.angle as usize;
 
         self.current_view.centre.x += (self.speed*self.sine[look_at]);
@@ -142,7 +139,7 @@ impl HField {
             let pos = (hy as usize)*map_bytes_per_line+(hx as usize);
             let colour = &palette[cmap[pos] as usize];
             let edata = ElevationPoint { 
-                height: BASELINE - ((hmap[pos] as f64 * SCALE - player_height) * per) as u16,  // TODO: make hmap all f64 and scaled to fit screen res?
+                height: BASELINE - ((hmap[pos] as f64 * SCALE - player_height) * per) as i16,  // TODO: make hmap all f64 and scaled to fit screen res?
                 r: (colour.r), 
                 g: (colour.g), 
                 b: (colour.b) };
@@ -162,6 +159,7 @@ impl HField {
         // do the intermediate lines
         // TODO: starting value is technically different from the C version:
         //       for(i = DEPTH-1; i > 2; i--) {
+        //       But I think this is, possibly, more correct?
         for _ in (2..(depth as usize)).rev().step_by(1) {
             hx_step = (tx2-tx1)/width as f64;
             hy_step = (ty2-ty1)/width as f64;
@@ -172,7 +170,7 @@ impl HField {
                 let colour = &palette[cmap[pos] as usize];
 
                 bbuf[c] = ElevationPoint { 
-                    height: BASELINE - ((hmap[pos] as f64 * SCALE - player_height) * per) as u16,
+                    height: BASELINE - ((hmap[pos] as f64 * SCALE - player_height) * per) as i16,
                     r: (colour.r), 
                     g: (colour.g), 
                     b: (colour.b) };
@@ -197,10 +195,14 @@ impl HField {
         hy_step = (ty2-ty1)/width as f64;
         hx = tx1; hy = ty1;
         for c in 0..width {
+            // vertical_lines usese tbuf for the colour, so technically this section doesn't 
+            // even need to calculate `pos` or `colour`... although if vertical_lines is eventually 
+            // updated to perform some colour interpolation between endpoints, then it's best to just 
+            // provide it anyway... 
             let pos = (hy as usize)*map_bytes_per_line+(hx as usize);
             let colour = &palette[cmap[pos] as usize];
             bbuf[c] = ElevationPoint { 
-                height: 480,
+                height: (crate::WIN_HEIGHT-1) as i16,
                 r: (colour.r), 
                 g: (colour.g), 
                 b: (colour.b) };
@@ -213,9 +215,9 @@ impl HField {
     fn draw_sky(&self, buffer: &mut [u8], width: usize, bytes_per_line: usize, ebuf: &Vec<ElevationPoint>) {
         for x in (0..ebuf.len()) {
             if ebuf[x].height > 0 {
-                let length = ebuf[x].height;
+                let length = if ebuf[x].height < (crate::WIN_HEIGHT-1) as i16 { ebuf[x].height } else { (crate::WIN_HEIGHT-1) as i16 };
                 let mut pos = x * 3;
-                for i in 0..ebuf[x].height {
+                for i in 0..length {
                     buffer[pos] = 0;
                     buffer[pos+1] = 0;
                     buffer[pos+2] = 0;
@@ -225,14 +227,25 @@ impl HField {
         }
     }
 
+    fn clamp(num: i16, min: i16, max: i16) -> i16 {
+        if num < min {
+            return min;
+        } else if num > max {
+            return max;
+        }
+        return num;
+    }
+
     fn vertical_lines(&self, buffer: &mut [u8], width: usize, height: usize, bytes_per_line: usize,
                             tbuf: &Vec<ElevationPoint>, bbuf: &Vec<ElevationPoint>) {
         for x in (0..tbuf.len()) {
             if bbuf[x].height > tbuf[x].height {
-                // TODO: clipping...
-
-                let length = bbuf[x].height - tbuf[x].height;
-                let mut pos = tbuf[x].height as usize * bytes_per_line + (x * 3);
+                // TODO: make these a macro?
+                let theight = Self::clamp(tbuf[x].height, 0, (crate::WIN_HEIGHT-1) as i16);
+                let bheight = Self::clamp(bbuf[x].height, 0, (crate::WIN_HEIGHT-1) as i16);
+ 
+                let length = bheight - theight;
+                let mut pos = theight as usize * bytes_per_line + (x * 3);
                 for i in 0..length {
                     buffer[pos] = tbuf[x].r;
                     buffer[pos+1] = tbuf[x].g;
@@ -289,7 +302,6 @@ impl HField {
             sine: sine,
             cosine: cosine,
             angle: 0,
-            direction: 0,
             speed: 0.0,
             current_view: view
         } 

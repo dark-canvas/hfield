@@ -3,7 +3,6 @@ extern crate sdl2;
 use sdl2::event::Event;
 use sdl2::keyboard::{Keycode, Scancode};
 use sdl2::pixels::PixelFormatEnum;
-use sdl2::rect::Rect;
 
 use std::time::SystemTime;
 
@@ -14,12 +13,15 @@ mod hfield;
 use keyboard::Keyboard;
 use hfield::HField;
 
+static WIN_WIDTH: usize = 800;
+static WIN_HEIGHT: usize = 600;
+
 fn event_loop(land: &mut HField) -> Result<(), String> {
     let sdl_context = sdl2::init()?;
     let video_subsystem = sdl_context.video()?;
 
     let window = video_subsystem
-        .window("hfield demo", 800, 600)
+        .window("hfield demo", WIN_WIDTH as u32, WIN_HEIGHT as u32)
         .position_centered()
         .resizable()
         .build()
@@ -30,7 +32,7 @@ fn event_loop(land: &mut HField) -> Result<(), String> {
     let texture_creator = canvas.texture_creator();
 
     let mut texture = texture_creator
-        .create_texture_streaming(PixelFormatEnum::RGB24, 800, 600)
+        .create_texture_streaming(PixelFormatEnum::RGB24, WIN_WIDTH as u32, WIN_HEIGHT as u32)
         .map_err(|e| e.to_string())?;
 
     let mut event_pump = sdl_context.event_pump()?;
@@ -77,7 +79,7 @@ fn event_loop(land: &mut HField) -> Result<(), String> {
         }
 
         texture.with_lock(None, |buffer: &mut [u8], pitch: usize| {
-            land.render(buffer, 800, 600, pitch);
+            land.render(buffer, WIN_WIDTH, WIN_HEIGHT, pitch);
         })?;
 
         // Copy the whole texture to the canvas...

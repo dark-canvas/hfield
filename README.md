@@ -34,10 +34,30 @@ ability to so easily shoot yourself in the foot.
 ## Elevation Data
 
 Currently PCX files are used for colour and elevation data, but this is temporary, 
-and was simply kept/ported port from my original engine.
+and was simply kept/ported from my original engine.  Currently only 8-bit PCX 
+files are supported, which limits the colours and elevation gradients to only 256.
 
-The intent is to expand this to use either my own custom generated elevation data, 
-or some of the global DEM (digital elevation map) data that can be found online.
+A simple tweak on using an image format for the colour and elevation data would be 
+to add support for PNG images, which support a greyscale mode with 16-bit gamma 
+samples.
+ * http://www.libpng.org/pub/png/spec/1.2/PNG-DataRep.html
+
+Another option would be use use the OpenEXR format, which supports 32-bit integer 
+(and floating point) samples:
+ * https://en.wikipedia.org/wiki/OpenEXR
+
+Finally, there's also the option of using actual landscape models, such as the 
+DEM files which the USGS provides for the United States:
+ * https://www.usgs.gov/the-national-map-data-delivery/gis-data-download
+
+Some sources for free heightmap data online:
+ * https://www.motionforgepictures.com/height-maps/
+ * https://www.artstation.com/artwork/ZG3JbG
+ * https://boonika.net/free-8k-terrain-heightmaps/
+ * https://virtual-lands-3d.com/model-tags/?tags=3d+terrain+heightfields%2C
+
+ Some potential resources for creating my own terrain:
+  * https://quadspinner.com/
 
 ## Why?
 
@@ -57,3 +77,18 @@ It's not clear to me whether such a landscape rendering could eventually coopera
 3d acceleration hardware; the software would need to somehow provide an indication 
 to the accelerater as to what it has already drawn on the screen (such as via updating 
 a z-buffer, if one is used).
+
+## Gallery
+
+### Using the PCX maps
+
+Initially, this heightfield engine used the same PCX hfield's from my DOS version from 
+the 90's, which were produced by Chris Egerter, for his heightfield demo.
+
+Some examples of this engine rendering them can be found below, rendered at 800x800 using 
+an RGB888 colour model.
+
+On my laptop (Intel i7-4600U CPU @ 2.10GHz) these render at about 270 frames/second.
+
+![Map1](images/hfield_egerter_map1.png)
+![Map1](images/hfield_egerter_map2.png)
