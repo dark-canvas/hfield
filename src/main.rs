@@ -1,7 +1,7 @@
 extern crate sdl2;
 
 use sdl2::event::Event;
-use sdl2::keyboard::Keycode;
+use sdl2::keyboard::{Keycode, Scancode};
 use sdl2::pixels::PixelFormatEnum;
 use sdl2::rect::Rect;
 
@@ -14,7 +14,7 @@ mod hfield;
 use keyboard::Keyboard;
 use hfield::HField;
 
-fn event_loop(land: &HField) -> Result<(), String> {
+fn event_loop(land: &mut HField) -> Result<(), String> {
     let sdl_context = sdl2::init()?;
     let video_subsystem = sdl_context.video()?;
 
@@ -33,8 +33,6 @@ fn event_loop(land: &HField) -> Result<(), String> {
         .create_texture_streaming(PixelFormatEnum::RGB24, 800, 600)
         .map_err(|e| e.to_string())?;
 
-    canvas.clear();
-    canvas.present();
     let mut event_pump = sdl_context.event_pump()?;
 
     let mut kb: Keyboard = Keyboard::new();
@@ -66,10 +64,22 @@ fn event_loop(land: &HField) -> Result<(), String> {
             }
         }
 
+        if kb.is_key_pressed(Scancode::Left as usize) {
+            land.turn_left();
+        }
+        if kb.is_key_pressed(Scancode::Right as usize) {
+            land.turn_right()
+        }
+        if kb.is_key_pressed(Scancode::Up as usize) {
+            land.speed_up();
+        } else {
+            land.stop();
+        }
+
         texture.with_lock(None, |buffer: &mut [u8], pitch: usize| {
             land.render(buffer, 800, 600, pitch);
         })?;
-        canvas.clear();
+
         // Copy the whole texture to the canvas...
         canvas.copy(&texture, None, None)?;
         canvas.present();
@@ -93,7 +103,7 @@ fn event_loop(land: &HField) -> Result<(), String> {
 fn main() {
     println!("Hello, world!");
 
-    let land: HField = HField::new("emap.pcx", "cmap.pcx");
+    let mut land: HField = HField::new("emap.pcx", "cmap.pcx");
 
-    event_loop(&land);
+    event_loop(&mut land);
 }

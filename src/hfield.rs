@@ -3,6 +3,15 @@ use crate::pcx::Pcx;
 static DEPTH: f64 = 60.0;
 static SLOPE: f64 = 1.0;
 
+static BORDER: f64 = 90.0;                   /* should be DEPTH+(DEPTH/2) */
+
+static BASELINE: u16 = 400;
+static PLAYER_HEIGHT: f64 = 50.0;
+
+// TODO: roll this into the emap data itself, rather that statically adjust the 
+// values at runtime
+static SCALE:f64 =480.0/256.0;
+
 pub struct HField {
     hmap: Pcx,
     cmap: Pcx,
@@ -13,19 +22,223 @@ pub struct HField {
     rightx: [f64; 360],
     righty: [f64; 360],
     angle: u16,
-    direction: u16,
-    speed: u16,
+    direction: u16, // TODO: remove?  is the same as angle?
+    speed: f64,
+    current_view: View,
+}
 
+struct PointF64 {
+    x: f64,
+    y: f64,
+}
+
+struct View {
+    left: PointF64,
+    right: PointF64,
+    centre: PointF64,
+}
+
+struct ElevationPoint {
+    height: u16,
+    r: u8,
+    g: u8,
+    b: u8,
 }
 
 impl HField {
-    pub fn render(&self, buffer: &mut [u8], width: usize, height: usize, bytes_per_line: usize) {
-        for y in 0..256 {
-            for x in 0..256 {
-                let offset = y * bytes_per_line + x * 3;
-                buffer[offset] = x as u8;
-                buffer[offset + 1] = y as u8;
-                buffer[offset + 2] = 0;
+    pub fn turn_left(&mut self) {
+        if self.angle > 0 {
+            self.angle -= 1;
+        } else {
+            self.angle = 359;
+        }
+    }
+
+    pub fn turn_right(&mut self) {
+        if self.angle < (360-1) {
+            self.angle += 1
+        } else {
+            self.angle = 0
+        }
+    }
+
+    pub fn speed_up(&mut self) {
+        self.speed += 1.0;
+    }
+
+    pub fn stop(&mut self) {
+        self.speed = 0.0;
+    }
+
+    pub fn render(&mut self, buffer: &mut [u8], width: usize, height: usize, bytes_per_line: usize) {
+        let mut buf1 : Vec<ElevationPoint> = Vec::with_capacity(width);
+        let mut buf2 : Vec<ElevationPoint> = Vec::with_capacity(width);
+        let mut tbuf = &mut buf1;
+        let mut bbuf = &mut buf2;
+
+
+
+        // TODO: allow changing
+        let look_at: usize = self.angle as usize;
+
+        self.current_view.centre.x += (self.speed*self.sine[look_at]);
+        self.current_view.centre.y += (self.speed*self.cosine[look_at]);
+
+        /* check if the player is in bounds: TODO make this better */
+        /* NOTE: 256.0 is the width and height of the default heightmaps */
+        if self.current_view.centre.x < BORDER {
+            self.current_view.centre.x = BORDER
+        }
+        if self.current_view.centre.x > 256.0 - BORDER {
+            self.current_view.centre.x = 256.0 - BORDER
+        }
+        if self.current_view.centre.y < BORDER {
+            self.current_view.centre.y = BORDER
+        }
+        if self.current_view.centre.y > 256.0 - BORDER {
+            self.current_view.centre.y = 256.0 - BORDER
+        }
+        /* calculate the left point (precalcuated in contructor) */
+        self.current_view.left.y = (self.lefty[look_at]) + self.current_view.centre.y;
+        self.current_view.left.x = (self.leftx[look_at]) + self.current_view.centre.x;
+
+        /* calculate the right point (precalcuated in contructor) */
+        self.current_view.right.y = (self.righty[look_at]) + self.current_view.centre.y;
+        self.current_view.right.x = (self.rightx[look_at]) + self.current_view.centre.x;
+
+        /* first we calculate our triangle traversing steps.  What these numbers
+           represent is what you add to the current x and y to get one step closer 
+           to the viewer (ie: step up one rendering line) */
+        let tx1_step = (self.current_view.centre.x - self.current_view.left.x) / DEPTH;
+        let ty1_step = (self.current_view.centre.y - self.current_view.left.y) / DEPTH;
+        let tx2_step = (self.current_view.centre.x - self.current_view.right.x) / DEPTH;
+        let ty2_step = (self.current_view.centre.y - self.current_view.right.y) / DEPTH;
+   
+        let mut tx1 = self.current_view.left.x;
+        let mut ty1 = self.current_view.left.y;
+        let mut tx2 = self.current_view.right.x; 
+        let mut ty2 = self.current_view.right.y;
+   
+        let mut hx_step = (tx2-tx1)/(width as f64);
+        let mut hy_step = (ty2-ty1)/(width as f64);
+   
+        let mut hx = tx1;
+        let mut hy = ty1;
+        let mut depth = DEPTH+1.0;
+
+        let hmap = self.hmap.get_image();
+        let cmap = self.cmap.get_image();
+        let palette = self.cmap.get_palette();
+        let map_bytes_per_line = self.hmap.get_header().bytes_per_line as usize;
+
+        /* take the viewers height based on what their standing on, and add 50,
+           this effectly makes the user's height 50 */
+        let player_height = hmap[(self.current_view.centre.y as usize) * map_bytes_per_line + (self.current_view.centre.x as usize)] as f64 + PLAYER_HEIGHT;
+
+        // do the first line
+        // TODO: figure out best perspective
+        let mut per = 60.0 / depth;
+        for c in 0..width {
+            let pos = (hy as usize)*map_bytes_per_line+(hx as usize);
+            let colour = &palette[cmap[pos] as usize];
+            let edata = ElevationPoint { 
+                height: BASELINE - ((hmap[pos] as f64 * SCALE - player_height) * per) as u16,  // TODO: make hmap all f64 and scaled to fit screen res?
+                r: (colour.r), 
+                g: (colour.g), 
+                b: (colour.b) };
+            tbuf.push(edata);
+            // to expand out the other vector...
+            bbuf.push(ElevationPoint { height: (0), r: (0), g: (0), b: (0) });
+            hx+=hx_step;
+            hy+=hy_step;
+        }
+        tx1 += tx1_step;   // increase left side
+        ty1 += ty1_step;
+        tx2 += tx2_step;   // increase right side
+        ty2 += ty2_step;
+        depth -= 1.0;
+        self.draw_sky(buffer, width, bytes_per_line, tbuf);
+
+        // do the intermediate lines
+        // TODO: starting value is technically different from the C version:
+        //       for(i = DEPTH-1; i > 2; i--) {
+        for _ in (2..(depth as usize)).rev().step_by(1) {
+            hx_step = (tx2-tx1)/width as f64;
+            hy_step = (ty2-ty1)/width as f64;
+            hx = tx1; hy = ty1;
+            per = 60.0 / depth;
+            for c in 0..width {
+                let pos = (hy as usize)*map_bytes_per_line+(hx as usize);
+                let colour = &palette[cmap[pos] as usize];
+
+                bbuf[c] = ElevationPoint { 
+                    height: BASELINE - ((hmap[pos] as f64 * SCALE - player_height) * per) as u16,
+                    r: (colour.r), 
+                    g: (colour.g), 
+                    b: (colour.b) };
+                hx+=hx_step;
+                hy+=hy_step;
+            }
+            tx1 += tx1_step;    // increase left side
+            ty1 += ty1_step;
+            tx2 += tx2_step;    // increase right side
+            ty2 += ty2_step;
+            self.vertical_lines(buffer, width, height, bytes_per_line, tbuf, bbuf);
+            depth -= 1.0;
+
+            // swap the top and bottom buffer (bottom becomes top, and we'll loop again to fill in the bottom)
+            let mut temp = tbuf;
+            tbuf = bbuf;
+            bbuf = temp;
+        }
+        
+        // do the last line
+        hx_step = (tx2-tx1)/width as f64;
+        hy_step = (ty2-ty1)/width as f64;
+        hx = tx1; hy = ty1;
+        for c in 0..width {
+            let pos = (hy as usize)*map_bytes_per_line+(hx as usize);
+            let colour = &palette[cmap[pos] as usize];
+            bbuf[c] = ElevationPoint { 
+                height: 480,
+                r: (colour.r), 
+                g: (colour.g), 
+                b: (colour.b) };
+            hx+=hx_step;
+            hy+=hy_step;
+        }
+        self.vertical_lines(buffer, width, height, bytes_per_line, tbuf, bbuf);
+    }
+
+    fn draw_sky(&self, buffer: &mut [u8], width: usize, bytes_per_line: usize, ebuf: &Vec<ElevationPoint>) {
+        for x in (0..ebuf.len()) {
+            if ebuf[x].height > 0 {
+                let length = ebuf[x].height;
+                let mut pos = x * 3;
+                for i in 0..ebuf[x].height {
+                    buffer[pos] = 0;
+                    buffer[pos+1] = 0;
+                    buffer[pos+2] = 0;
+                    pos += bytes_per_line;
+                }
+            }
+        }
+    }
+
+    fn vertical_lines(&self, buffer: &mut [u8], width: usize, height: usize, bytes_per_line: usize,
+                            tbuf: &Vec<ElevationPoint>, bbuf: &Vec<ElevationPoint>) {
+        for x in (0..tbuf.len()) {
+            if bbuf[x].height > tbuf[x].height {
+                // TODO: clipping...
+
+                let length = bbuf[x].height - tbuf[x].height;
+                let mut pos = tbuf[x].height as usize * bytes_per_line + (x * 3);
+                for i in 0..length {
+                    buffer[pos] = tbuf[x].r;
+                    buffer[pos+1] = tbuf[x].g;
+                    buffer[pos+2] = tbuf[x].b;
+                    pos += bytes_per_line;
+                }
             }
         }
     }
@@ -56,9 +269,19 @@ impl HField {
                 (SLOPE * DEPTH * cosine[i]);
         }
 
+        let cmap = Pcx::new(cmap);
+        let hmap = Pcx::new(hmap);
+        let view = View{ 
+            left: PointF64{ x: 0.0, y: 0.0 },
+            right: PointF64{ x: 0.0, y: 0.0 },
+            centre: PointF64{ 
+                x: (hmap.get_header().h_res / 2) as f64, 
+                y: (hmap.get_header().v_res / 2) as f64 }
+            };
+
         HField {
-            cmap : Pcx::new(cmap),
-            hmap : Pcx::new(hmap),
+            cmap : cmap,
+            hmap : hmap,
             leftx: leftx,
             lefty: lefty,
             rightx: rightx,
@@ -67,7 +290,8 @@ impl HField {
             cosine: cosine,
             angle: 0,
             direction: 0,
-            speed: 0,
-        }   
+            speed: 0.0,
+            current_view: view
+        } 
     }
 }

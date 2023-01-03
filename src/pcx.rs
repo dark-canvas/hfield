@@ -8,31 +8,31 @@ use std::io::SeekFrom;
 #[derive(Debug)]
 #[repr(C)]
 pub struct PcxHeader  {
-    id: u8,                      /* manufacturer's id (always 0xa0)  */
-    ver: u8,                     /* PCX version                      */
-    encoding: u8,                /* compression method (always 1)    */
-    bits_per_pixel: u8,            /* the # of bits per pixel          */
-    x_min: u16,
-    y_min: u16,              /* image start                      */
-    x_max: u16,
-    y_max: u16,              /* image size                       */
-    h_res: u16,                   /* horizontal resolution            */
-    v_res: u16,                   /* vertical reoslution              */
-    palette16: [u8; 48],           /* 16 color pallette               
+    pub id: u8,                      /* manufacturer's id (always 0xa0)  */
+    pub ver: u8,                     /* PCX version                      */
+    pub encoding: u8,                /* compression method (always 1)    */
+    pub bits_per_pixel: u8,            /* the # of bits per pixel          */
+    pub x_min: u16,
+    pub y_min: u16,              /* image start                      */
+    pub x_max: u16,
+    pub y_max: u16,              /* image size                       */
+    pub h_res: u16,                   /* horizontal resolution            */
+    pub v_res: u16,                   /* vertical reoslution              */
+    pub palette16: [u8; 48],           /* 16 color pallette               
                                       (not used with 256 color)        */
     reserved: u8,                /* not used                         */
-    color_planes: u8,             /* # of color planes                */
-    bytes_per_line: u16,          /* # of bytes per line              */
-    palette_type: u16,            /* pallete type (grey or color)     */
+    pub color_planes: u8,             /* # of color planes                */
+    pub bytes_per_line: u16,          /* # of bytes per line              */
+    pub palette_type: u16,            /* pallete type (grey or color)     */
     filler: [u8; 58],              /* not used                         */
 }
 
 #[derive(Copy)]
 #[derive(Clone)]
-struct Colour {
-    r: u8,
-    g: u8,
-    b: u8
+pub struct Colour {
+    pub r: u8,
+    pub g: u8,
+    pub b: u8
 }
 
 
@@ -88,15 +88,23 @@ impl Pcx {
         let mut palette = [Colour::new(); 256];
         file.seek(SeekFrom::End(-768)).unwrap();
         for i in 0..256 {
-            palette[i].r = read_byte(&mut *file) >> 2;
-            palette[i].g = read_byte(&mut *file) >> 2;
-            palette[i].b = read_byte(&mut *file) >> 2;
+            palette[i].r = read_byte(&mut *file);
+            palette[i].g = read_byte(&mut *file);
+            palette[i].b = read_byte(&mut *file);
         }
         return palette;
     }
 
     pub fn get_header(&self) -> &PcxHeader {
         return &self.header
+    }
+
+    pub fn get_image(&self) -> &Vec<u8> {
+        return &self.image;
+    }
+
+    pub fn get_palette(&self) -> &[Colour; 256] {
+        return &self.palette;
     }
 
     pub fn new(filename: &str) -> Pcx {

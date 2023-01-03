@@ -21,6 +21,10 @@ impl Keyboard {
         self.set_key_state(scan_code, false);
     }
 
+    pub fn is_key_pressed(&self, scan_code: usize) -> bool {
+        return self.key_state[scan_code];
+    }
+
     pub fn new() -> Keyboard {
         Keyboard {
             key_state: [false; 256],
