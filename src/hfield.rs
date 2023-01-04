@@ -1,6 +1,11 @@
+use sdl2::rect::Point;
+
 use crate::{pcx::Pcx, WIN_HEIGHT};
 
-static DEPTH: f64 = 60.0;
+static PERSPECTIVE_NEAR_WIDTH : f64 = 100.0;
+static DEPTH: f64 = 500.0;
+// Anyting < 10 appears roughly the same
+static MIN_DEPTH: f64 = 2.0;
 static SLOPE: f64 = 1.0;
 
 static BORDER: f64 = 90.0;                   /* should be DEPTH+(DEPTH/2) */
@@ -20,15 +25,15 @@ pub struct HField {
     map_height: usize,
     sine: [f64; 360],
     cosine: [f64; 360],
-    leftx: [f64; 360],
-    lefty: [f64; 360],
-    rightx: [f64; 360],
-    righty: [f64; 360],
+    view_offsets: [ViewOffsets; 360],
     angle: u16,
     speed: f64,
-    current_view: View,
+    //current_view: View,
+    pos: PointF64,
 }
 
+#[derive(Copy)]
+#[derive(Clone)]
 struct PointF64 {
     x: f64,
     y: f64,
@@ -38,6 +43,28 @@ struct View {
     left: PointF64,
     right: PointF64,
     centre: PointF64,
+}
+
+// These are looked up, based on the angle the player is looking, and translated 
+// into position based on the players current position on the map
+#[derive(Copy)]
+#[derive(Clone)]
+struct ViewOffsets {
+    far_left: PointF64,
+    far_right: PointF64,
+    near_left: PointF64,
+    near_right: PointF64,
+}
+
+impl ViewOffsets {
+    fn new() -> ViewOffsets {
+        ViewOffsets {
+            far_left: PointF64 { x: 0.0, y: 0.0 },
+            far_right: PointF64 { x: 0.0, y: 0.0 },
+            near_left: PointF64 { x: 0.0, y: 0.0 },
+            near_right: PointF64 { x: 0.0, y: 0.0 },
+        }
+    }
 }
 
 pub struct Colour {
@@ -86,43 +113,50 @@ impl HField {
 
         let look_at: usize = self.angle as usize;
 
-        self.current_view.centre.x += (self.speed*self.sine[look_at]);
-        self.current_view.centre.y += (self.speed*self.cosine[look_at]);
+        self.pos.x += (self.speed*self.sine[look_at]);
+        self.pos.y += (self.speed*self.cosine[look_at]);
 
         /* check if the player is in bounds: TODO make this better */
         /* NOTE: 256.0 is the width and height of the default heightmaps */
-        if self.current_view.centre.x < BORDER {
-            self.current_view.centre.x = BORDER
+        if self.pos.x < BORDER {
+            self.pos.x = BORDER
         }
-        if self.current_view.centre.x > self.map_width as f64 - BORDER {
-            self.current_view.centre.x = self.map_width as f64 - BORDER
+        if self.pos.x > self.map_width as f64 - BORDER {
+            self.pos.x = self.map_width as f64 - BORDER
         }
-        if self.current_view.centre.y < BORDER {
-            self.current_view.centre.y = BORDER
+        if self.pos.y < BORDER {
+            self.pos.y = BORDER
         }
-        if self.current_view.centre.y > self.map_height as f64 - BORDER {
-            self.current_view.centre.y = self.map_height as f64 - BORDER
+        if self.pos.y > self.map_height as f64 - BORDER {
+            self.pos.y = self.map_height as f64 - BORDER
         }
-        /* calculate the left point (precalcuated in contructor) */
-        self.current_view.left.y = (self.lefty[look_at]) + self.current_view.centre.y;
-        self.current_view.left.x = (self.leftx[look_at]) + self.current_view.centre.x;
 
-        /* calculate the right point (precalcuated in contructor) */
-        self.current_view.right.y = (self.righty[look_at]) + self.current_view.centre.y;
-        self.current_view.right.x = (self.rightx[look_at]) + self.current_view.centre.x;
+        // calculate the current view based on our view-offsets, which are pre-calculated based 
+        // on the angle the player is looking, and are offsets from their current position
+        let current_view : View  = View {
+            centre: self.pos,
+            left: PointF64 { 
+                x: (self.view_offsets[look_at].far_left.x + self.pos.x), 
+                y: (self.view_offsets[look_at].far_left.y + self.pos.y),
+            },
+            right: PointF64 { 
+                x: (self.view_offsets[look_at].far_right.x + self.pos.x), 
+                y: (self.view_offsets[look_at].far_right.y + self.pos.y), 
+            }
+        };
 
         /* first we calculate our triangle traversing steps.  What these numbers
            represent is what you add to the current x and y to get one step closer 
            to the viewer (ie: step up one rendering line) */
-        let tx1_step = (self.current_view.centre.x - self.current_view.left.x) / DEPTH;
-        let ty1_step = (self.current_view.centre.y - self.current_view.left.y) / DEPTH;
-        let tx2_step = (self.current_view.centre.x - self.current_view.right.x) / DEPTH;
-        let ty2_step = (self.current_view.centre.y - self.current_view.right.y) / DEPTH;
+        let tx1_step = (current_view.centre.x - current_view.left.x) / DEPTH;
+        let ty1_step = (current_view.centre.y - current_view.left.y) / DEPTH;
+        let tx2_step = (current_view.centre.x - current_view.right.x) / DEPTH;
+        let ty2_step = (current_view.centre.y - current_view.right.y) / DEPTH;
    
-        let mut tx1 = self.current_view.left.x;
-        let mut ty1 = self.current_view.left.y;
-        let mut tx2 = self.current_view.right.x; 
-        let mut ty2 = self.current_view.right.y;
+        let mut tx1 = current_view.left.x;
+        let mut ty1 = current_view.left.y;
+        let mut tx2 = current_view.right.x; 
+        let mut ty2 = current_view.right.y;
    
         let mut hx_step = (tx2-tx1)/(width as f64);
         let mut hy_step = (ty2-ty1)/(width as f64);
@@ -136,7 +170,7 @@ impl HField {
 
         /* take the viewers height based on what their standing on, and add 50,
            this effectly makes the user's height 50 */
-        let player_height = self.hmap[(self.current_view.centre.y as usize) * map_bytes_per_line + (self.current_view.centre.x as usize)] as f64 + PLAYER_HEIGHT;
+        let player_height = self.hmap[(current_view.centre.y as usize) * map_bytes_per_line + (current_view.centre.x as usize)] as f64 + PLAYER_HEIGHT;
 
         // do the first line
         // TODO: figure out best perspective
@@ -166,7 +200,7 @@ impl HField {
         // TODO: starting value is technically different from the C version:
         //       for(i = DEPTH-1; i > 2; i--) {
         //       But I think this is, possibly, more correct?
-        for _ in (2..(depth as usize)).rev().step_by(1) {
+        for _ in ((MIN_DEPTH as usize)..(depth as usize)).rev().step_by(1) {
             hx_step = (tx2-tx1)/width as f64;
             hy_step = (ty2-ty1)/width as f64;
             hx = tx1; hy = ty1;
@@ -285,51 +319,58 @@ impl HField {
     pub fn new(hmap: Vec<u16>, cmap: Vec<Colour>, width: usize, height: usize) -> HField {
         let mut sine: [f64; 360] = [0.0; 360];
         let mut cosine: [f64; 360] = [0.0; 360];
-        let mut leftx: [f64; 360] = [0.0; 360];
-        let mut lefty: [f64; 360] = [0.0; 360];
-        let mut rightx: [f64; 360] = [0.0; 360];
-        let mut righty: [f64; 360] = [0.0; 360];
+        let mut view_offsets: [ViewOffsets; 360] = [ViewOffsets::new(); 360];
 
         for i in 0..360 {
             let angle_radians = (i as f64) * std::f64::consts::PI / 180.0;
             sine[i]   = angle_radians.sin();
             cosine[i] = angle_radians.cos();
 
-            lefty[i]  = (DEPTH * cosine[i]) +
+            let lefty  = (DEPTH * cosine[i]) +
                 (SLOPE * DEPTH * sine[i]);
 
-            leftx[i]  = (DEPTH * sine[i]) -
+            let leftx  = (DEPTH * sine[i]) -
                 (SLOPE * DEPTH * cosine[i]);
 
-            righty[i] = (DEPTH * cosine[i]) -
+            let righty = (DEPTH * cosine[i]) -
                 (SLOPE * DEPTH * sine[i]);
 
-            rightx[i] = (DEPTH * sine[i]) +
+            let rightx = (DEPTH * sine[i]) +
                 (SLOPE * DEPTH * cosine[i]);
+
+            view_offsets[i].far_left.y = lefty;
+            view_offsets[i].far_left.x = leftx;
+            view_offsets[i].far_right.x = rightx;
+            view_offsets[i].far_right.y = righty;
+
+            // TODO: determine near_left and near_right, which are offsets "beside" the player's 
+            // point on the map (i.e., 90 degrees from the direction they're looking) and are used to 
+            // widen the FOV directly in front of the player (i.e., instead of rendering a single point 
+            // of map data in front of the user, render a band of data)
+            let perpendicular_to_i = (i+90)%360;
+            let half_near_width = PERSPECTIVE_NEAR_WIDTH / 2.0;
+            view_offsets[i].near_left.x = (-half_near_width)*sine[perpendicular_to_i];
+            view_offsets[i].near_left.y = (-half_near_width)*cosine[perpendicular_to_i];
+            view_offsets[i].near_right.x = half_near_width*sine[perpendicular_to_i];
+            view_offsets[i].near_right.y = half_near_width*cosine[perpendicular_to_i];
         }
 
-        let view = View{ 
-            left: PointF64{ x: 0.0, y: 0.0 },
-            right: PointF64{ x: 0.0, y: 0.0 },
-            centre: PointF64{ 
-                x: (width / 2) as f64, 
-                y: (height / 2) as f64 }
-            };
-
+        let player_pos = PointF64{ 
+            x: (width / 2) as f64, 
+            y: (height / 2) as f64
+        };
+ 
         HField {
             cmap : cmap,
             hmap : hmap,
             map_width: width,
             map_height: height,
-            leftx: leftx,
-            lefty: lefty,
-            rightx: rightx,
-            righty: righty,
+            view_offsets: view_offsets,
             sine: sine,
             cosine: cosine,
             angle: 0,
             speed: 0.0,
-            current_view: view
+            pos: player_pos,
         } 
     }
 }

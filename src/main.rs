@@ -152,7 +152,7 @@ fn main() {
     }
     */
 
-    println!("hmap {:?}", hmap);
+    //println!("hmap {:?}", hmap);
 
     if cmap_exr.len() > 1 {
         println!("cmap has too many layers: {}", cmap_exr.len())
@@ -166,8 +166,12 @@ fn main() {
     let blue_channel = exr_loader::get_channel(&cmap_exr[0].channels, "B").unwrap();
 
     let mut cmap: Vec<Colour> = Vec::with_capacity(hmap.capacity());
+    let gamma_bump : f32 = 1.0;
     for (r, g, b) in izip!(&red_channel, &green_channel, &blue_channel) {
-        cmap.push(Colour { r: (r * 256.0) as u8, g: (g * 256.0) as u8, b: (b * 256.0) as u8 });
+        cmap.push(Colour { 
+            r: (r * gamma_bump * 256.0) as u8, 
+            g: (g * gamma_bump * 256.0) as u8, 
+            b: (b * gamma_bump * 256.0) as u8 });
     }
 
     // TODO: extract actual width/height
