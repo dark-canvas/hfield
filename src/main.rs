@@ -143,7 +143,7 @@ fn main() {
     }
 
     // Scale the data up to create decent hills
-    let hmap : Vec<u16> = hmap_exr[0].channels[0].data.iter().map(|sample| { (sample * 10000.0) as u16 }).collect();
+    let hmap : Vec<u16> = hmap_exr[0].channels[0].data.iter().map(|sample| { (sample * 20000.0) as u16 }).collect();
     /*
     let hmap2 : Vec<u16> = bmap_exr[0].channels[0].data.iter().map(|sample| { (sample * 256.0) as u16 }).collect();
     let mut hmap : Vec<u16> =  Vec::with_capacity(hmap1.capacity());

@@ -1,18 +1,34 @@
-use sdl2::rect::Point;
+// TOOD: Some approximation of a rounded cone for perspective?
+//       Currently we interpolate between the far left and far right points, in a line, but 
+//       that means that objects directly in front of us have a less deep field of view.
+//       Put another way, when we turn away from an invisible object, it may end up becoming 
+//       visible in our peripheral vision.
 
 use crate::{pcx::Pcx, WIN_HEIGHT};
 
-static PERSPECTIVE_NEAR_WIDTH : f64 = 100.0;
-static DEPTH: f64 = 500.0;
+// number of data points to use closer to viewer; results in more detail up close, but 
+// currently results in a warped perspective when moving (everything ends up getting a 
+// "sucked down" look at is nears the camera)
+// When continually rotating,I think the reason for this becomes more visible... the rotation, near 
+// the player, no longer appears to be circular, but rather oval-like.
+// In reality, something directly in front of you disappears when you turn your head, but 
+// with this widening of the data near the player, it doesn't actually disappear; it's still 
+// squished into the screen at the edge for longer than you'd expect, and it makes the 
+// rotation seem unnatural; almost a bit of a fish-eye distortion near the player.
+static PERSPECTIVE_NEAR_WIDTH : f64 = 0.0;
+static DEPTH: f64 = 250.0;
 // Anyting < 10 appears roughly the same
 static MIN_DEPTH: f64 = 2.0;
-static SLOPE: f64 = 1.0;
+static DEPTH_SKEW: f64 = 0.0;
 
-static BORDER: f64 = 90.0;                   /* should be DEPTH+(DEPTH/2) */
+// higher slope gives wider FOV, low scope more narrow point of view 
+static SLOPE: f64 = 0.6;
+
+static BORDER: f64 = DEPTH + (DEPTH/2.0);                   /* should be DEPTH+(DEPTH/2) */
 
 // this is, effectively, where you wan the horizon to be...
-static BASELINE: i16 = (crate::WIN_HEIGHT/2) as i16;
-static PLAYER_HEIGHT: f64 = 100.0;
+static BASELINE: i16 = 100 as i16;
+static PLAYER_HEIGHT: f64 = 500.0;
 
 // TODO: roll this into the emap data itself, rather that statically adjust the 
 // values at runtime
@@ -28,7 +44,6 @@ pub struct HField {
     view_offsets: [ViewOffsets; 360],
     angle: u16,
     speed: f64,
-    //current_view: View,
     pos: PointF64,
 }
 
@@ -39,11 +54,6 @@ struct PointF64 {
     y: f64,
 }
 
-struct View {
-    left: PointF64,
-    right: PointF64,
-    centre: PointF64,
-}
 
 // These are looked up, based on the angle the player is looking, and translated 
 // into position based on the players current position on the map
@@ -63,6 +73,28 @@ impl ViewOffsets {
             far_right: PointF64 { x: 0.0, y: 0.0 },
             near_left: PointF64 { x: 0.0, y: 0.0 },
             near_right: PointF64 { x: 0.0, y: 0.0 },
+        }
+    }
+
+    fn translate(&self, pos: PointF64) -> ViewOffsets {
+        ViewOffsets {
+            far_left: PointF64 { 
+                x: (self.far_left.x + self.near_left.x + pos.x), 
+                y: (self.far_left.y + self.near_left.y + pos.y),
+            },
+            far_right: PointF64 { 
+                x: (self.far_right.x + self.near_right.x + pos.x), 
+                y: (self.far_right.y + self.near_right.y + pos.y), 
+            },
+            near_left: PointF64 { 
+                x: (self.near_left.x + pos.x), 
+                y: (self.near_left.y + pos.y),
+            },
+            near_right: PointF64 { 
+                x: (self.near_right.x + pos.x), 
+                y: (self.near_right.y + pos.y), 
+            },
+ 
         }
     }
 }
@@ -133,30 +165,20 @@ impl HField {
 
         // calculate the current view based on our view-offsets, which are pre-calculated based 
         // on the angle the player is looking, and are offsets from their current position
-        let current_view : View  = View {
-            centre: self.pos,
-            left: PointF64 { 
-                x: (self.view_offsets[look_at].far_left.x + self.pos.x), 
-                y: (self.view_offsets[look_at].far_left.y + self.pos.y),
-            },
-            right: PointF64 { 
-                x: (self.view_offsets[look_at].far_right.x + self.pos.x), 
-                y: (self.view_offsets[look_at].far_right.y + self.pos.y), 
-            }
-        };
+        let current_view = self.view_offsets[look_at].translate(self.pos);
 
         /* first we calculate our triangle traversing steps.  What these numbers
            represent is what you add to the current x and y to get one step closer 
            to the viewer (ie: step up one rendering line) */
-        let tx1_step = (current_view.centre.x - current_view.left.x) / DEPTH;
-        let ty1_step = (current_view.centre.y - current_view.left.y) / DEPTH;
-        let tx2_step = (current_view.centre.x - current_view.right.x) / DEPTH;
-        let ty2_step = (current_view.centre.y - current_view.right.y) / DEPTH;
+        let tx1_step = (current_view.near_left.x - current_view.far_left.x) / DEPTH;
+        let ty1_step = (current_view.near_left.y - current_view.far_left.y) / DEPTH;
+        let tx2_step = (current_view.near_right.x - current_view.far_right.x) / DEPTH;
+        let ty2_step = (current_view.near_right.y - current_view.far_right.y) / DEPTH;
    
-        let mut tx1 = current_view.left.x;
-        let mut ty1 = current_view.left.y;
-        let mut tx2 = current_view.right.x; 
-        let mut ty2 = current_view.right.y;
+        let mut tx1 = current_view.far_left.x;
+        let mut ty1 = current_view.far_left.y;
+        let mut tx2 = current_view.far_right.x; 
+        let mut ty2 = current_view.far_right.y;
    
         let mut hx_step = (tx2-tx1)/(width as f64);
         let mut hy_step = (ty2-ty1)/(width as f64);
@@ -170,11 +192,11 @@ impl HField {
 
         /* take the viewers height based on what their standing on, and add 50,
            this effectly makes the user's height 50 */
-        let player_height = self.hmap[(current_view.centre.y as usize) * map_bytes_per_line + (current_view.centre.x as usize)] as f64 + PLAYER_HEIGHT;
+        let player_height = self.hmap[(self.pos.y as usize) * map_bytes_per_line + (self.pos.x as usize)] as f64 + PLAYER_HEIGHT;
 
         // do the first line
         // TODO: figure out best perspective
-        let mut per = 60.0 / depth;
+        let mut per = 60.0 / (depth + DEPTH_SKEW);
         for c in 0..width {
             let pos = (hy as usize)*map_bytes_per_line+(hx as usize);
             let colour = &self.cmap[pos];
@@ -204,7 +226,7 @@ impl HField {
             hx_step = (tx2-tx1)/width as f64;
             hy_step = (ty2-ty1)/width as f64;
             hx = tx1; hy = ty1;
-            per = 60.0 / depth;
+            per = 60.0 / (depth + DEPTH_SKEW);
             for c in 0..width {
                 let pos = (hy as usize)*map_bytes_per_line+(hx as usize);
                 let colour = &self.cmap[pos];
@@ -241,6 +263,10 @@ impl HField {
             // provide it anyway... 
             let pos = (hy as usize)*map_bytes_per_line+(hx as usize);
             let colour = &self.cmap[pos];
+            // TODO: remove tmp/debug override:
+            //tbuf[c].r = 0;
+            //tbuf[c].g = 0;
+            //tbuf[c].b = 0;
             bbuf[c] = ElevationPoint { 
                 height: (crate::WIN_HEIGHT-1) as i16,
                 r: (colour.r), 
@@ -250,6 +276,24 @@ impl HField {
             hy+=hy_step;
         }
         self.vertical_lines(buffer, width, height, bytes_per_line, tbuf, bbuf);
+
+
+        // after rendering, for debug details, let's display the view used (although tranlated into the upper left corner)
+        let view = self.view_offsets[look_at].translate( PointF64 { x: 300.0, y: 300.0 });
+        let white : Colour = Colour{ r: 255, g: 255, b: 255 };
+        self.pixel(buffer, width, height, bytes_per_line, &view.far_left, &white);
+        self.pixel(buffer, width, height, bytes_per_line, &view.far_right, &white);
+        self.pixel(buffer, width, height, bytes_per_line ,&view.near_left, &white);
+        self.pixel(buffer, width, height, bytes_per_line, &view.near_right, &white);
+    }
+
+    fn pixel(&self, buffer: &mut[u8], width: usize, height: usize, bytes_per_line: usize, point: &PointF64, colour: &Colour) {
+        if (point.y as usize) < height && (point.x as usize) < width {
+            let offset = point.y as usize * bytes_per_line + point.x as usize * 3;
+            buffer[offset] = colour.r;
+            buffer[offset+1] = colour.g;
+            buffer[offset+2] = colour.b;
+        }
     }
 
     fn draw_sky(&self, buffer: &mut [u8], width: usize, bytes_per_line: usize, ebuf: &Vec<ElevationPoint>) {
@@ -325,7 +369,9 @@ impl HField {
             let angle_radians = (i as f64) * std::f64::consts::PI / 180.0;
             sine[i]   = angle_radians.sin();
             cosine[i] = angle_radians.cos();
+        }
 
+        for i in 0..360 {
             let lefty  = (DEPTH * cosine[i]) +
                 (SLOPE * DEPTH * sine[i]);
 
