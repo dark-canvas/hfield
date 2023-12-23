@@ -5,6 +5,21 @@
 //       visible in our peripheral vision.
 
 use crate::{pcx::Pcx, WIN_HEIGHT};
+use std::vec;
+
+// A "look_at" angle of 0 is pointing down to the bottom of the screen.
+// Left subtracts from angle
+// Right adds to angle
+//
+//             180
+//              |
+//              |
+//              |
+//  360 --------+-------- 90
+//              |
+//              |
+//              |
+//              0
 
 // number of data points to use closer to viewer; results in more detail up close, but 
 // currently results in a warped perspective when moving (everything ends up getting a 
@@ -16,7 +31,10 @@ use crate::{pcx::Pcx, WIN_HEIGHT};
 // squished into the screen at the edge for longer than you'd expect, and it makes the 
 // rotation seem unnatural; almost a bit of a fish-eye distortion near the player.
 static PERSPECTIVE_NEAR_WIDTH : f64 = 0.0;
-static DEPTH: f64 = 250.0;
+//static DEPTH: f64 = 250.0;
+const DEPTH: f64 = 256.0;
+const FOV: usize = 60;
+const HALF_FOV: usize = FOV/2;
 // Anyting < 10 appears roughly the same
 static MIN_DEPTH: f64 = 2.0;
 static DEPTH_SKEW: f64 = 0.0;
@@ -41,6 +59,8 @@ pub struct HField {
     map_height: usize,
     sine: [f64; 360],
     cosine: [f64; 360],
+    // had to made this a box, otherwise ran ou of a stack space...
+    circle_offsets: [Box<CircleOffsets>; DEPTH as usize],
     view_offsets: [ViewOffsets; 360],
     angle: u16,
     speed: f64,
@@ -54,6 +74,46 @@ struct PointF64 {
     y: f64,
 }
 
+#[derive(Copy)]
+#[derive(Clone)]
+#[derive(Debug)]
+struct Offset64 {
+    x_offset: f64,
+    y_offset: f64,
+}
+
+impl Offset64 {
+    pub fn new() -> Offset64 {
+        Offset64 {
+            x_offset: 0.0,
+            y_offset: 0.0,
+        }
+    }
+
+    pub fn make(x: f64, y: f64) -> Offset64 {
+        Offset64 {
+            x_offset: x,
+            y_offset: y,
+        }
+    }
+}
+
+//#[derive(Copy)]
+#[derive(Clone)]
+struct CircleOffsets {
+    degree_index: [u32; 360],
+    offsets: Vec<Offset64>,
+}
+
+impl CircleOffsets {
+    pub fn new() -> CircleOffsets {
+        CircleOffsets {
+            degree_index: [0; 360],
+            offsets: Vec::new()
+            //offsets: [Offset64::new(); 360]
+        }
+    }
+}
 
 // These are looked up, based on the angle the player is looking, and translated 
 // into position based on the players current position on the map
@@ -285,6 +345,66 @@ impl HField {
         self.pixel(buffer, width, height, bytes_per_line, &view.far_right, &white);
         self.pixel(buffer, width, height, bytes_per_line ,&view.near_left, &white);
         self.pixel(buffer, width, height, bytes_per_line, &view.near_right, &white);
+        // test iterate the far side arch
+
+
+
+
+        // JJW test the new projection model...
+
+        tx1 = view.far_left.x;
+        ty1 = view.far_left.y;
+        tx2 = view.far_right.x; 
+        ty2 = view.far_right.y;
+
+        for depth in (10..(DEPTH as usize)).rev() {
+            // draw a circle of radius 100, at (100,100) started at angle 270
+            // need to actually iterate on these and get close the point...
+            let mut x = tx1; //view.far_left.x;
+            let mut y = ty1; //view.far_left.y;
+            
+            // sort of...
+            //let mut x = view.far_left.x;
+            //let mut y = view.far_left.y;
+            
+            // no..
+            //let mut x = view.far_right.x;
+            //let mut y = view.far_right.y;   
+
+            let red : Colour = Colour{ r: 255, g: 0, b: 0 };
+            let circle = &self.circle_offsets[/*depth as usize*/depth-1];
+            //const START_ANGLE : usize = 10;
+
+            let mut start: i64 = look_at as i64 - HALF_FOV as i64;
+            if start < 360 {
+                start += 360;
+            }
+            
+            for angle in 0..FOV {
+                let offset_x = circle.offsets[(start as usize + angle) % 360].x_offset;
+                let offset_y = circle.offsets[(start as usize + angle) % 360].y_offset;
+
+                let next_x = x + offset_x;
+                let next_y = y + offset_y;
+
+                //println!("JJW x {} + x_offset {} = next_x {}", x, offset_x, next_x);
+                //println!("JJW y {} + y_offset {} = next_y {}", y, offset_y, next_y);
+
+                let point : PointF64  = PointF64 {
+                    x: next_x,
+                    y: next_y,
+                };
+                self.pixel(buffer, width, height, bytes_per_line, &point, &red);
+
+                x = next_x;
+                y = next_y;
+            }
+
+            tx1 += tx1_step;   // increase left side
+            ty1 += ty1_step;
+            tx2 += tx2_step;   // increase right side
+            ty2 += ty2_step;
+        }
     }
 
     fn pixel(&self, buffer: &mut[u8], width: usize, height: usize, bytes_per_line: usize, point: &PointF64, colour: &Colour) {
@@ -371,7 +491,50 @@ impl HField {
             cosine[i] = angle_radians.cos();
         }
 
+        //let mut circle_offsets = [CircleOffsets; DEPTH as usize].map(|_| CircleOffsets::new());  // = [CircleOffsets::new(); DEPTH as usize];
+        // JJW/TODO: also try out thte other method std::array::from
+        // This creates a stack overflow
+        //let mut circle_offsets = [(); DEPTH as usize].map(|_| CircleOffsets::new());
+        // so does this... it may actually just be too big for the stack...
+        let mut circle_offsets: [Box<CircleOffsets>; DEPTH as usize] = std::array::from_fn(|_| Box::new(CircleOffsets::new()));
+        for radius in 1..DEPTH as usize {
+            let mut last_x = (radius as f64*sine[359]);
+            let mut last_y = (radius as f64*cosine[359]);
+
+            for angle in 0..360 {
+                let x = (radius as f64*sine[angle]);
+                let y = (radius as f64*cosine[angle]);
+
+                //circle_offsets[radius].offsets[angle].x_offset = x - last_x;
+                //circle_offsets[radius].offsets[angle].y_offset = y - last_y;
+                circle_offsets[radius].offsets.push( Offset64::make(x - last_x, y - last_y));
+
+                last_x = x;
+                last_y = y;
+            }
+        }
+
+        // Debug...
+        //for radius in 1..DEPTH as usize {
+        //    println!("Radius {}:\n  {:?}", radius, circle_offsets[radius].offsets);
+        //}
+
+        // TODO: generate incremental offset circle data for circles with radious 0..DEPTH ?
+        //       can this be rolled into the loop below?
+
+        // D.x = x * cos(b) - y * sin(b)
+        // D.y = y * cos(b) + x * sin(b)
+        // Where:
+        //   x == slope * depth
+        //   y == depth
+        // Therefore:
+        //   A slope of 1 means x == y, therefore 45 * 2 == 90 degree FOV ??
+        // Doing in this way means that depth is only consistent in the middle
+        // The depth on the edges is greater
+        // We want a consistent depth all around.
         for i in 0..360 {
+            // JJW 
+            /*
             let lefty  = (DEPTH * cosine[i]) +
                 (SLOPE * DEPTH * sine[i]);
 
@@ -383,6 +546,33 @@ impl HField {
 
             let rightx = (DEPTH * sine[i]) +
                 (SLOPE * DEPTH * cosine[i]);
+                */
+            
+            let half_fov = (FOV / 2) as i64;
+            let mut left_angle = i as i64 - half_fov;
+            let mut right_angle = i as i64 + half_fov;
+            if left_angle < 0 {
+                left_angle += 360;
+            }
+            if right_angle >= 360 {
+                right_angle -= 360;
+            }
+
+            // This can obviouosly be reduced, due to the 0...
+            let y = DEPTH;
+            let x = 0.0;
+            let lefty  = (y * cosine[left_angle as usize]) +
+                (x * sine[i]);
+
+            let leftx  = (y * sine[left_angle as usize]) -
+                (x * cosine[i]);
+
+            let righty = (y * cosine[right_angle as usize]) -
+                (x * sine[i]);
+
+            let rightx = (y * sine[right_angle as usize]) +
+                (x * cosine[i]);
+
 
             view_offsets[i].far_left.y = lefty;
             view_offsets[i].far_left.x = leftx;
@@ -414,6 +604,7 @@ impl HField {
             view_offsets: view_offsets,
             sine: sine,
             cosine: cosine,
+            circle_offsets: circle_offsets,
             angle: 0,
             speed: 0.0,
             pos: player_pos,
