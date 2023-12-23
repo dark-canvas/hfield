@@ -375,14 +375,25 @@ impl HField {
             let circle = &self.circle_offsets[/*depth as usize*/depth-1];
             //const START_ANGLE : usize = 10;
 
-            let mut start: i64 = look_at as i64 - HALF_FOV as i64;
-            if start < 360 {
-                start += 360;
+            let mut start_angle: i64 = look_at as i64 - HALF_FOV as i64;
+            if start_angle < 0 {
+                start_angle += 360;
             }
+            let mut end_angle = look_at as i64 + HALF_FOV as i64;
+            if end_angle >= 360 {
+                end_angle -= 360;
+            }
+            let start_index = circle.degree_index[start_angle as usize] as usize;
+            let end_index = circle.degree_index[end_angle as usize] as usize;
             
-            for angle in 0..FOV {
-                let offset_x = circle.offsets[(start as usize + angle) % 360].x_offset;
-                let offset_y = circle.offsets[(start as usize + angle) % 360].y_offset;
+            // TODO: doesn't work properly if start_index isn't <= end_index
+            //for fov_index in start_index..end_index {
+            let mut fov_index = start_index;
+            while fov_index != end_index {
+                //let angle = (start as usize + fov_angle) % 360;
+                //let angle_index = circle.degree_index[angle] as usize;
+                let offset_x = circle.offsets[fov_index % 360].x_offset;
+                let offset_y = circle.offsets[fov_index % 360].y_offset;
 
                 let next_x = x + offset_x;
                 let next_y = y + offset_y;
@@ -398,6 +409,10 @@ impl HField {
 
                 x = next_x;
                 y = next_y;
+                fov_index += 1;
+                if fov_index >= 360 {
+                    fov_index -= 360;
+                }
             }
 
             tx1 += tx1_step;   // increase left side
@@ -509,6 +524,9 @@ impl HField {
                 //circle_offsets[radius].offsets[angle].y_offset = y - last_y;
                 circle_offsets[radius].offsets.push( Offset64::make(x - last_x, y - last_y));
 
+                // 1:1 mapping for now...
+                circle_offsets[radius].degree_index[angle] = angle as u32;
+
                 last_x = x;
                 last_y = y;
             }
@@ -532,22 +550,7 @@ impl HField {
         // Doing in this way means that depth is only consistent in the middle
         // The depth on the edges is greater
         // We want a consistent depth all around.
-        for i in 0..360 {
-            // JJW 
-            /*
-            let lefty  = (DEPTH * cosine[i]) +
-                (SLOPE * DEPTH * sine[i]);
-
-            let leftx  = (DEPTH * sine[i]) -
-                (SLOPE * DEPTH * cosine[i]);
-
-            let righty = (DEPTH * cosine[i]) -
-                (SLOPE * DEPTH * sine[i]);
-
-            let rightx = (DEPTH * sine[i]) +
-                (SLOPE * DEPTH * cosine[i]);
-                */
-            
+        for i in 0..360 {           
             let half_fov = (FOV / 2) as i64;
             let mut left_angle = i as i64 - half_fov;
             let mut right_angle = i as i64 + half_fov;
