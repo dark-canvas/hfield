@@ -33,16 +33,12 @@ use std::vec;
 // squished into the screen at the edge for longer than you'd expect, and it makes the 
 // rotation seem unnatural; almost a bit of a fish-eye distortion near the player.
 static PERSPECTIVE_NEAR_WIDTH : f64 = 0.0;
-//static DEPTH: f64 = 250.0;
 const DEPTH: f64 = 256.0;
 const FOV: usize = 60;
 const HALF_FOV: usize = FOV/2;
 // Anyting < 10 appears roughly the same
 static MIN_DEPTH: f64 = 2.0;
 static DEPTH_SKEW: f64 = 0.0;
-
-// higher slope gives wider FOV, low scope more narrow point of view 
-static SLOPE: f64 = 0.6;
 
 static BORDER: f64 = DEPTH + (DEPTH/2.0);                   /* should be DEPTH+(DEPTH/2) */
 
@@ -113,7 +109,6 @@ impl CircleOffsets {
         CircleOffsets {
             degree_index: [0; 360],
             offsets: Vec::new()
-            //offsets: [Offset64::new(); 360]
         }
     }
 }
@@ -248,7 +243,8 @@ impl HField {
    
         let mut hx = tx1;
         let mut hy = ty1;
-        let mut depth = DEPTH+1.0;
+        let mut depth = DEPTH-1.0;
+        
 
         // TODO: this isn't bytes per line anymore... it's just a width... remove it...
         let map_bytes_per_line = self.map_width;
@@ -256,6 +252,40 @@ impl HField {
         /* take the viewers height based on what their standing on, and add 50,
            this effectly makes the user's height 50 */
         let player_height = self.hmap[(self.pos.y as usize) * map_bytes_per_line + (self.pos.x as usize)] as f64 + PLAYER_HEIGHT;
+
+        // TODO:
+        // this iterates over the width of the screen, incrementing the height-field coordinates by a precalculated/constant delta.
+        // In the new scenario, though, the increments are in the circle structs (one per depth), and are not linear.
+        // So we either:
+        //   - iterate over the circle offsets and relate those back to screen coordinates
+        //      - means that if there are less circle offsets than screen pixels, we'll skip over many screen pixels and have to backfill
+        //   - continue iterate over the width
+        //      - will potentially need to iterate over multiple circle offsets per each screen pixel
+
+        let mut start_angle: i64 = look_at as i64 - HALF_FOV as i64;
+        if start_angle < 0 {
+            start_angle += 360;
+        }
+        let mut end_angle = look_at as i64 + HALF_FOV as i64;
+        if end_angle >= 360 {
+            end_angle -= 360;
+        }
+
+        // TODO: there is a bunch of repetitive chunks of code for iterating these circle offsets, 
+        // which can be refactored into a common helper class
+        let circle = &self.circle_offsets[DEPTH as usize-1];
+
+        let start_index = circle.degree_index[start_angle as usize] as usize;
+        let end_index = circle.degree_index[end_angle as usize] as usize;
+        let max_index = circle.offsets.len();
+        let circle_length = if start_index > end_index {
+            max_index - start_index + end_index
+        } else {
+            end_index - start_index
+        };
+        let circle_increment = circle_length as f64 / width as f64;
+        let mut ideal_circle_index = start_index as f64;
+        let mut circle_index = start_index;
 
         // do the first line
         // TODO: figure out best perspective
@@ -271,8 +301,19 @@ impl HField {
             tbuf.push(edata);
             // to expand out the other vector...
             bbuf.push(ElevationPoint { height: (0), r: (0), g: (0), b: (0) });
-            hx+=hx_step;
-            hy+=hy_step;
+
+            ideal_circle_index += circle_increment;
+            if ideal_circle_index >= max_index as f64 {
+                ideal_circle_index -= max_index as f64
+            }
+            while circle_index != ideal_circle_index as usize {
+                hx += circle.offsets[circle_index].x_offset;
+                hy += circle.offsets[circle_index].y_offset;
+                circle_index += 1;
+                if circle_index >= max_index {
+                    circle_index -= max_index;
+                }
+            }
         }
         tx1 += tx1_step;   // increase left side
         ty1 += ty1_step;
@@ -286,8 +327,21 @@ impl HField {
         //       for(i = DEPTH-1; i > 2; i--) {
         //       But I think this is, possibly, more correct?
         for _ in ((MIN_DEPTH as usize)..(depth as usize)).rev().step_by(1) {
-            hx_step = (tx2-tx1)/width as f64;
-            hy_step = (ty2-ty1)/width as f64;
+
+            let circle = &self.circle_offsets[depth as usize];
+
+            let start_index = circle.degree_index[start_angle as usize] as usize;
+            let end_index = circle.degree_index[end_angle as usize] as usize;
+            let max_index = circle.offsets.len();
+            let circle_length = if start_index > end_index {
+                max_index - start_index + end_index
+            } else {
+                end_index - start_index
+            };
+            let circle_increment = circle_length as f64 / width as f64;
+            let mut ideal_circle_index = start_index as f64;
+            let mut circle_index = start_index;
+    
             hx = tx1; hy = ty1;
             per = 60.0 / (depth + DEPTH_SKEW);
             for c in 0..width {
@@ -299,8 +353,19 @@ impl HField {
                     r: (colour.r), 
                     g: (colour.g), 
                     b: (colour.b) };
-                hx+=hx_step;
-                hy+=hy_step;
+
+                ideal_circle_index += circle_increment;
+                if ideal_circle_index >= max_index as f64 {
+                    ideal_circle_index -= max_index as f64
+                }
+                while circle_index != ideal_circle_index as usize {
+                    hx += circle.offsets[circle_index].x_offset;
+                    hy += circle.offsets[circle_index].y_offset;
+                    circle_index += 1;
+                    if circle_index >= max_index {
+                        circle_index -= max_index;
+                    }
+                }
             }
             tx1 += tx1_step;    // increase left side
             ty1 += ty1_step;
@@ -315,9 +380,21 @@ impl HField {
             bbuf = temp;
         }
         
+        let circle = &self.circle_offsets[depth as usize];
+
+        let start_index = circle.degree_index[start_angle as usize] as usize;
+        let end_index = circle.degree_index[end_angle as usize] as usize;
+        let max_index = circle.offsets.len();
+        let circle_length = if start_index > end_index {
+            max_index - start_index + end_index
+        } else {
+            end_index - start_index
+        };
+        let circle_increment = circle_length as f64 / width as f64;
+        let mut ideal_circle_index = start_index as f64;
+        let mut circle_index = start_index;
+
         // do the last line
-        hx_step = (tx2-tx1)/width as f64;
-        hy_step = (ty2-ty1)/width as f64;
         hx = tx1; hy = ty1;
         for c in 0..width {
             // vertical_lines usese tbuf for the colour, so technically this section doesn't 
@@ -335,8 +412,19 @@ impl HField {
                 r: (colour.r), 
                 g: (colour.g), 
                 b: (colour.b) };
-            hx+=hx_step;
-            hy+=hy_step;
+
+            ideal_circle_index += circle_increment;
+            if ideal_circle_index >= max_index as f64 {
+                ideal_circle_index -= max_index as f64
+            }
+            while circle_index != ideal_circle_index as usize {
+                hx += circle.offsets[circle_index].x_offset;
+                hy += circle.offsets[circle_index].y_offset;
+                circle_index += 1;
+                if circle_index >= max_index {
+                    circle_index -= max_index;
+                }
+            }
         }
         self.vertical_lines(buffer, width, height, bytes_per_line, tbuf, bbuf);
 
@@ -354,8 +442,6 @@ impl HField {
         // test iterate the far side arch
 
 
-
-
         // JJW test the new projection model...
 
         tx1 = view.far_left.x;
@@ -363,23 +449,15 @@ impl HField {
         tx2 = view.far_right.x; 
         ty2 = view.far_right.y;
 
-        for depth in (10..(DEPTH as usize)).rev() {
+        // TODO: figure out why I can't iterate down to 0 here...
+        for depth in (0..(DEPTH as usize)).rev() {
             // draw a circle of radius 100, at (100,100) started at angle 270
             // need to actually iterate on these and get close the point...
             let mut x = tx1; //view.far_left.x;
             let mut y = ty1; //view.far_left.y;
             
-            // sort of...
-            //let mut x = view.far_left.x;
-            //let mut y = view.far_left.y;
-            
-            // no..
-            //let mut x = view.far_right.x;
-            //let mut y = view.far_right.y;   
-
             let red : Colour = Colour{ r: 255, g: 0, b: 0 };
-            let circle = &self.circle_offsets[/*depth as usize*/depth-1];
-            //const START_ANGLE : usize = 10;
+            let circle = &self.circle_offsets[/*depth as usize*/depth];
 
             let mut start_angle: i64 = look_at as i64 - HALF_FOV as i64;
             if start_angle < 0 {
@@ -393,12 +471,8 @@ impl HField {
             let end_index = circle.degree_index[end_angle as usize] as usize;
             let max_index = circle.offsets.len();
             
-            // TODO: doesn't work properly if start_index isn't <= end_index
-            //for fov_index in start_index..end_index {
             let mut fov_index = start_index;
             while fov_index != end_index {
-                //let angle = (start as usize + fov_angle) % 360;
-                //let angle_index = circle.degree_index[angle] as usize;
                 let offset_x = circle.offsets[fov_index].x_offset;
                 let offset_y = circle.offsets[fov_index].y_offset;
 
@@ -581,6 +655,10 @@ impl HField {
                 right_angle -= 360;
             }
 
+            // TODO: probably not a big deal, but based on the projection sample rendering, 
+            // it looks like we're actually rendering the view backwards (what should be on 
+            // the left according to the overhead projection, actually appears on the right)
+            
             // This can obviouosly be reduced, due to the 0...
             let y = DEPTH;
             let x = 0.0;
