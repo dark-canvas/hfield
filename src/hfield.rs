@@ -341,8 +341,11 @@ impl HField {
         self.vertical_lines(buffer, width, height, bytes_per_line, tbuf, bbuf);
 
 
-        // after rendering, for debug details, let's display the view used (although tranlated into the upper left corner)
+        // after rendering, for debug details, let's display the view used (translated to 300,300)
         let view = self.view_offsets[look_at].translate( PointF64 { x: 300.0, y: 300.0 });
+        let x_delta: i64 = self.pos.x as i64 - 300;
+        let y_delta: i64 = self.pos.y as i64 - 300;
+
         let white : Colour = Colour{ r: 255, g: 255, b: 255 };
         self.pixel(buffer, width, height, bytes_per_line, &view.far_left, &white);
         self.pixel(buffer, width, height, bytes_per_line, &view.far_right, &white);
@@ -409,7 +412,14 @@ impl HField {
                     x: next_x,
                     y: next_y,
                 };
-                self.pixel(buffer, width, height, bytes_per_line, &point, &red);
+
+
+                let map_x = x as i64 + x_delta;
+                let map_y = y as i64 + y_delta;
+                let pos = (map_y as usize)*map_bytes_per_line+(map_x as usize);
+                let colour = &self.cmap[pos];
+
+                self.pixel(buffer, width, height, bytes_per_line, &point, &colour);
 
                 x = next_x;
                 y = next_y;
