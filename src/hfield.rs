@@ -385,6 +385,7 @@ impl HField {
             }
             let start_index = circle.degree_index[start_angle as usize] as usize;
             let end_index = circle.degree_index[end_angle as usize] as usize;
+            let max_index = circle.offsets.len();
             
             // TODO: doesn't work properly if start_index isn't <= end_index
             //for fov_index in start_index..end_index {
@@ -392,8 +393,8 @@ impl HField {
             while fov_index != end_index {
                 //let angle = (start as usize + fov_angle) % 360;
                 //let angle_index = circle.degree_index[angle] as usize;
-                let offset_x = circle.offsets[fov_index % 360].x_offset;
-                let offset_y = circle.offsets[fov_index % 360].y_offset;
+                let offset_x = circle.offsets[fov_index].x_offset;
+                let offset_y = circle.offsets[fov_index].y_offset;
 
                 let next_x = x + offset_x;
                 let next_y = y + offset_y;
@@ -410,8 +411,8 @@ impl HField {
                 x = next_x;
                 y = next_y;
                 fov_index += 1;
-                if fov_index >= 360 {
-                    fov_index -= 360;
+                if fov_index >= max_index {
+                    fov_index -= max_index;
                 }
             }
 
@@ -516,16 +517,23 @@ impl HField {
             let mut last_x = (radius as f64*sine[359]);
             let mut last_y = (radius as f64*cosine[359]);
 
-            for angle in 0..360 {
-                let x = (radius as f64*sine[angle]);
-                let y = (radius as f64*cosine[angle]);
+            // JJW: Iterate over 4*360 degrees in order to test extra granularity.
+            // However, this wont actually result in any better curve data, because the sine/cosine 
+            // tables are only 360 elements long (we need extra granularity there!)
+            // TODO:
+            // Move sine/cosine lookup to a separate file.
+            for angle_index in 0..1440 {
+                let angle = angle_index as f64 / 4.0;
+                let angle_int = angle as usize;
+                let x = (radius as f64*sine[angle_int]);
+                let y = (radius as f64*cosine[angle_int]);
 
                 //circle_offsets[radius].offsets[angle].x_offset = x - last_x;
                 //circle_offsets[radius].offsets[angle].y_offset = y - last_y;
                 circle_offsets[radius].offsets.push( Offset64::make(x - last_x, y - last_y));
 
                 // 1:1 mapping for now...
-                circle_offsets[radius].degree_index[angle] = angle as u32;
+                circle_offsets[radius].degree_index[angle_int] = angle_index;
 
                 last_x = x;
                 last_y = y;
