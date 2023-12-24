@@ -4,7 +4,9 @@
 //       Put another way, when we turn away from an invisible object, it may end up becoming 
 //       visible in our peripheral vision.
 
-use crate::{pcx::Pcx, WIN_HEIGHT};
+use sdl2::sys::SDL_HINT_RENDER_LOGICAL_SIZE_MODE;
+
+use crate::{pcx::Pcx, WIN_HEIGHT, sine_cosine_table::SineCosineTable};
 use std::vec;
 
 // A "look_at" angle of 0 is pointing down to the bottom of the screen.
@@ -59,6 +61,7 @@ pub struct HField {
     map_height: usize,
     sine: [f64; 360],
     cosine: [f64; 360],
+    sine_cosine_table: SineCosineTable,
     // had to made this a box, otherwise ran ou of a stack space...
     circle_offsets: [Box<CircleOffsets>; DEPTH as usize],
     view_offsets: [ViewOffsets; 360],
@@ -500,7 +503,9 @@ impl HField {
         let mut sine: [f64; 360] = [0.0; 360];
         let mut cosine: [f64; 360] = [0.0; 360];
         let mut view_offsets: [ViewOffsets; 360] = [ViewOffsets::new(); 360];
+        let sine_cosine_table = SineCosineTable::new(360*4);
 
+        // TODO: remove this for the higher resolution sine_cosine_table above
         for i in 0..360 {
             let angle_radians = (i as f64) * std::f64::consts::PI / 180.0;
             sine[i]   = angle_radians.sin();
@@ -514,29 +519,26 @@ impl HField {
         // so does this... it may actually just be too big for the stack...
         let mut circle_offsets: [Box<CircleOffsets>; DEPTH as usize] = std::array::from_fn(|_| Box::new(CircleOffsets::new()));
         for radius in 1..DEPTH as usize {
-            let mut last_x = (radius as f64*sine[359]);
-            let mut last_y = (radius as f64*cosine[359]);
+            let resolution = sine_cosine_table.get_resolution();
+            let last_index = resolution - 1;
+            let mut last_x = (radius as f64*sine_cosine_table.sine_si(last_index));
+            let mut last_y = (radius as f64*sine_cosine_table.cosine_si(last_index));
 
-            // JJW: Iterate over 4*360 degrees in order to test extra granularity.
-            // However, this wont actually result in any better curve data, because the sine/cosine 
-            // tables are only 360 elements long (we need extra granularity there!)
-            // TODO:
-            // Move sine/cosine lookup to a separate file.
-            for angle_index in 0..1440 {
+            for angle_index in 0..resolution {
                 let angle = angle_index as f64 / 4.0;
                 let angle_int = angle as usize;
-                let x = (radius as f64*sine[angle_int]);
-                let y = (radius as f64*cosine[angle_int]);
 
-                //circle_offsets[radius].offsets[angle].x_offset = x - last_x;
-                //circle_offsets[radius].offsets[angle].y_offset = y - last_y;
+                let x = (radius as f64*sine_cosine_table.sine_si(angle_index));
+                let y = (radius as f64*sine_cosine_table.cosine_si(angle_index));
+
                 circle_offsets[radius].offsets.push( Offset64::make(x - last_x, y - last_y));
-
-                // 1:1 mapping for now...
-                circle_offsets[radius].degree_index[angle_int] = angle_index;
 
                 last_x = x;
                 last_y = y;
+            }
+
+            for angle in 0..360 {
+                circle_offsets[radius].degree_index[angle] = sine_cosine_table.get_index(angle as f64) as u32;
             }
         }
 
@@ -615,10 +617,11 @@ impl HField {
             view_offsets: view_offsets,
             sine: sine,
             cosine: cosine,
+            sine_cosine_table: sine_cosine_table,
             circle_offsets: circle_offsets,
             angle: 0,
             speed: 0.0,
             pos: player_pos,
-        } 
+        }
     }
 }

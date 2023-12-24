@@ -15,6 +15,7 @@ mod pcx;
 mod exr_loader;
 mod keyboard;
 mod hfield;
+mod sine_cosine_table;
 
 use keyboard::Keyboard;
 use hfield::HField;
