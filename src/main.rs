@@ -16,6 +16,7 @@ mod exr_loader;
 mod keyboard;
 mod hfield;
 mod sine_cosine_table;
+mod arc_helper;
 
 use keyboard::Keyboard;
 use hfield::HField;

@@ -6,7 +6,7 @@
 
 use sdl2::sys::SDL_HINT_RENDER_LOGICAL_SIZE_MODE;
 
-use crate::{pcx::Pcx, WIN_HEIGHT, sine_cosine_table::SineCosineTable};
+use crate::{pcx::Pcx, WIN_HEIGHT, sine_cosine_table::SineCosineTable, arc_helper::ArcHelper};
 use std::vec;
 
 // A "look_at" angle of 0 is pointing down to the bottom of the screen.
@@ -76,9 +76,9 @@ struct PointF64 {
 #[derive(Copy)]
 #[derive(Clone)]
 #[derive(Debug)]
-struct Offset64 {
-    x_offset: f64,
-    y_offset: f64,
+pub struct Offset64 {
+    pub x_offset: f64,
+    pub y_offset: f64,
 }
 
 impl Offset64 {
@@ -99,9 +99,9 @@ impl Offset64 {
 
 //#[derive(Copy)]
 #[derive(Clone)]
-struct CircleOffsets {
-    degree_index: [u32; 360],
-    offsets: Vec<Offset64>,
+pub struct CircleOffsets {
+    pub degree_index: [u32; 360],
+    pub offsets: Vec<Offset64>,
 }
 
 impl CircleOffsets {
@@ -271,21 +271,8 @@ impl HField {
             end_angle -= 360;
         }
 
-        // TODO: there is a bunch of repetitive chunks of code for iterating these circle offsets, 
-        // which can be refactored into a common helper class
-        let circle = &self.circle_offsets[DEPTH as usize-1];
-
-        let start_index = circle.degree_index[start_angle as usize] as usize;
-        let end_index = circle.degree_index[end_angle as usize] as usize;
-        let max_index = circle.offsets.len();
-        let circle_length = if start_index > end_index {
-            max_index - start_index + end_index
-        } else {
-            end_index - start_index
-        };
-        let circle_increment = circle_length as f64 / width as f64;
-        let mut ideal_circle_index = start_index as f64;
-        let mut circle_index = start_index;
+        let mut arc_helper = ArcHelper::new(&self.circle_offsets[DEPTH as usize-1], 
+            start_angle as usize, end_angle as usize, width);
 
         // do the first line
         // TODO: figure out best perspective
@@ -302,18 +289,7 @@ impl HField {
             // to expand out the other vector...
             bbuf.push(ElevationPoint { height: (0), r: (0), g: (0), b: (0) });
 
-            ideal_circle_index += circle_increment;
-            if ideal_circle_index >= max_index as f64 {
-                ideal_circle_index -= max_index as f64
-            }
-            while circle_index != ideal_circle_index as usize {
-                hx += circle.offsets[circle_index].x_offset;
-                hy += circle.offsets[circle_index].y_offset;
-                circle_index += 1;
-                if circle_index >= max_index {
-                    circle_index -= max_index;
-                }
-            }
+            arc_helper.increment(&mut hx, &mut hy);
         }
         tx1 += tx1_step;   // increase left side
         ty1 += ty1_step;
@@ -328,19 +304,8 @@ impl HField {
         //       But I think this is, possibly, more correct?
         for _ in ((MIN_DEPTH as usize)..(depth as usize)).rev().step_by(1) {
 
-            let circle = &self.circle_offsets[depth as usize];
-
-            let start_index = circle.degree_index[start_angle as usize] as usize;
-            let end_index = circle.degree_index[end_angle as usize] as usize;
-            let max_index = circle.offsets.len();
-            let circle_length = if start_index > end_index {
-                max_index - start_index + end_index
-            } else {
-                end_index - start_index
-            };
-            let circle_increment = circle_length as f64 / width as f64;
-            let mut ideal_circle_index = start_index as f64;
-            let mut circle_index = start_index;
+            let mut arc_helper = ArcHelper::new(&self.circle_offsets[depth as usize], 
+                start_angle as usize, end_angle as usize, width);
     
             hx = tx1; hy = ty1;
             per = 60.0 / (depth + DEPTH_SKEW);
@@ -354,18 +319,7 @@ impl HField {
                     g: (colour.g), 
                     b: (colour.b) };
 
-                ideal_circle_index += circle_increment;
-                if ideal_circle_index >= max_index as f64 {
-                    ideal_circle_index -= max_index as f64
-                }
-                while circle_index != ideal_circle_index as usize {
-                    hx += circle.offsets[circle_index].x_offset;
-                    hy += circle.offsets[circle_index].y_offset;
-                    circle_index += 1;
-                    if circle_index >= max_index {
-                        circle_index -= max_index;
-                    }
-                }
+                arc_helper.increment(&mut hx, &mut hy);
             }
             tx1 += tx1_step;    // increase left side
             ty1 += ty1_step;
@@ -380,19 +334,8 @@ impl HField {
             bbuf = temp;
         }
         
-        let circle = &self.circle_offsets[depth as usize];
-
-        let start_index = circle.degree_index[start_angle as usize] as usize;
-        let end_index = circle.degree_index[end_angle as usize] as usize;
-        let max_index = circle.offsets.len();
-        let circle_length = if start_index > end_index {
-            max_index - start_index + end_index
-        } else {
-            end_index - start_index
-        };
-        let circle_increment = circle_length as f64 / width as f64;
-        let mut ideal_circle_index = start_index as f64;
-        let mut circle_index = start_index;
+        let mut arc_helper = ArcHelper::new(&self.circle_offsets[depth as usize], 
+            start_angle as usize, end_angle as usize, width);
 
         // do the last line
         hx = tx1; hy = ty1;
@@ -413,18 +356,7 @@ impl HField {
                 g: (colour.g), 
                 b: (colour.b) };
 
-            ideal_circle_index += circle_increment;
-            if ideal_circle_index >= max_index as f64 {
-                ideal_circle_index -= max_index as f64
-            }
-            while circle_index != ideal_circle_index as usize {
-                hx += circle.offsets[circle_index].x_offset;
-                hy += circle.offsets[circle_index].y_offset;
-                circle_index += 1;
-                if circle_index >= max_index {
-                    circle_index -= max_index;
-                }
-            }
+            arc_helper.increment(&mut hx, &mut hy);
         }
         self.vertical_lines(buffer, width, height, bytes_per_line, tbuf, bbuf);
 
