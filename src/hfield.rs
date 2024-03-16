@@ -1,8 +1,12 @@
-// TOOD: Some approximation of a rounded cone for perspective?
-//       Currently we interpolate between the far left and far right points, in a line, but 
-//       that means that objects directly in front of us have a less deep field of view.
-//       Put another way, when we turn away from an invisible object, it may end up becoming 
-//       visible in our peripheral vision.
+/* TODO 
+ *  - Document how the cone shaped perspective works (and why it's done)
+ *  - Split up into more logical components
+ *  - Add unit tests
+ *  - Allow for tilt rotation
+ *  - Add in a functionally generated sky heightfield
+ *  - Add in light sources (at least a sun), and shadows.
+ */
+
 
 use sdl2::sys::SDL_HINT_RENDER_LOGICAL_SIZE_MODE;
 
@@ -381,7 +385,6 @@ impl HField {
         tx2 = view.far_right.x; 
         ty2 = view.far_right.y;
 
-        // TODO: figure out why I can't iterate down to 0 here...
         for depth in (0..(DEPTH as usize)).rev() {
             // draw a circle of radius 100, at (100,100) started at angle 270
             // need to actually iterate on these and get close the point...
@@ -514,7 +517,7 @@ impl HField {
 
         Self::new(hmap, cmap, hmap_pcx.get_header().h_res as usize, hmap_pcx.get_header().v_res as usize)
     }
-
+ 
     pub fn new(hmap: Vec<u16>, cmap: Vec<Colour>, width: usize, height: usize) -> HField {
         let mut sine: [f64; 360] = [0.0; 360];
         let mut cosine: [f64; 360] = [0.0; 360];
@@ -534,37 +537,73 @@ impl HField {
         //let mut circle_offsets = [(); DEPTH as usize].map(|_| CircleOffsets::new());
         // so does this... it may actually just be too big for the stack...
         let mut circle_offsets: [Box<CircleOffsets>; DEPTH as usize] = std::array::from_fn(|_| Box::new(CircleOffsets::new()));
+        let mut start_resolution: usize = 360;
+        let max_resolution = sine_cosine_table.get_resolution();
         for radius in 1..DEPTH as usize {
-            let resolution = sine_cosine_table.get_resolution();
-            let last_index = resolution - 1;
-            let mut last_x = (radius as f64*sine_cosine_table.sine_si(last_index));
-            let mut last_y = (radius as f64*sine_cosine_table.cosine_si(last_index));
+            // This loop programatically tries different resolutions of angle increments, as the radius of the circle gets bigger.
+            // The idea here is that smaller circles can be easily drawn by plotting a pixel every degree (actually, probably every 5 degrees) 
+            // and result in a contingous line.
+            // Larger circles, however, will have to plot a pixel every half degree, perhaps, or every tenth degree.
+            // So as the circle gets bigger, we try the last good resolution and if all the increments are below a threshold, we keep it.
+            // If any incrementt is above the threshold (which we set to 0.5) then we increment the resolutiton and try again.
+            // As long as any given increment is less than 0.5, then we'll ensure that we never jump more than one pixel in the colour and height 
+            // maps, which will result in a better rendering (less blockiness)
+            for resolution in start_resolution..max_resolution {
+                println!("Trying resolution {} for radius {}", resolution, radius);
+                let last_index = max_resolution - 1;
+                let mut last_x = (radius as f64*sine_cosine_table.sine_si(last_index));
+                let mut last_y = (radius as f64*sine_cosine_table.cosine_si(last_index));
 
-            for angle_index in 0..resolution {
-                let angle = angle_index as f64 / 4.0;
-                let angle_int = angle as usize;
+                for angle_index in 0..resolution {
+                    let angle: f64 = (angle_index as f64) * 360.0 / (resolution as f64);
+                    let angle_int = angle as usize;
 
-                let x = (radius as f64*sine_cosine_table.sine_si(angle_index));
-                let y = (radius as f64*sine_cosine_table.cosine_si(angle_index));
+                    let x = (radius as f64*sine_cosine_table.sine(angle));
+                    let y = (radius as f64*sine_cosine_table.cosine(angle));
 
-                circle_offsets[radius].offsets.push( Offset64::make(x - last_x, y - last_y));
+                    circle_offsets[radius].offsets.push( Offset64::make(x - last_x, y - last_y));
 
-                last_x = x;
-                last_y = y;
+                    last_x = x;
+                    last_y = y;
+                }
+
+                // if any of the offsets are greater than zero, then keep looping (using higher resolutions)
+                let mut resolution_is_good = true;
+
+                // if we're already at max resolution, we can't get any better...
+                if resolution != max_resolution -1 {
+                    for (pos, offset) in circle_offsets[radius].offsets.iter().enumerate() {
+                        if offset.x_offset.abs() > 0.5 || offset.y_offset.abs() > 0.5 {
+                            println!("Offset {},{} at index {} is too coarse for radius {}", offset.x_offset, offset.y_offset, pos, radius);
+                            resolution_is_good = false;
+                            break;
+                        }
+                    }
+                }
+
+                if resolution_is_good {
+                    start_resolution = resolution;
+                    println!("Using resolution {} for radius {}", resolution, radius);
+                    for offset in &circle_offsets[radius].offsets {
+                        println!("{}, {}", offset.x_offset, offset.y_offset);
+                    }
+                    break;
+                } else {
+                    // try again...
+                    circle_offsets[radius].offsets.clear();
+                }
             }
 
             for angle in 0..360 {
-                circle_offsets[radius].degree_index[angle] = sine_cosine_table.get_index(angle as f64) as u32;
+                circle_offsets[radius].degree_index[angle] = ((angle * start_resolution) as f64 / 360.0) as u32;
             }
+
         }
 
         // Debug...
         //for radius in 1..DEPTH as usize {
         //    println!("Radius {}:\n  {:?}", radius, circle_offsets[radius].offsets);
         //}
-
-        // TODO: generate incremental offset circle data for circles with radious 0..DEPTH ?
-        //       can this be rolled into the loop below?
 
         // D.x = x * cos(b) - y * sin(b)
         // D.y = y * cos(b) + x * sin(b)
