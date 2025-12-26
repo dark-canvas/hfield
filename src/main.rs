@@ -1,7 +1,7 @@
 extern crate sdl2;
 extern crate exr;
 extern crate half;
-
+extern crate trigr;
 
 use itertools::izip;
 
@@ -15,7 +15,6 @@ mod pcx;
 mod exr_loader;
 mod keyboard;
 mod hfield;
-mod sine_cosine_table;
 mod arc_helper;
 
 use keyboard::Keyboard;

@@ -10,7 +10,8 @@
 
 use sdl2::sys::SDL_HINT_RENDER_LOGICAL_SIZE_MODE;
 
-use crate::{pcx::Pcx, WIN_HEIGHT, sine_cosine_table::SineCosineTable, arc_helper::ArcHelper};
+use crate::{pcx::Pcx, WIN_HEIGHT, arc_helper::ArcHelper};
+use trigr::SineCosineTable;
 use std::vec;
 
 // A "look_at" angle of 0 is pointing down to the bottom of the screen.

@@ -10,3 +10,4 @@ sdl2 = "0.35"
 exr = "1.5.2"
 half = "^2.1.0"
 itertools = "0.8"
+trigr = { git = "https://github.com/dark-canvas/trigr.git", version = "0.1.0" }
